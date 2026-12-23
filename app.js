@@ -141,12 +141,13 @@ function render() {
 // Before the first search: the whole country on the map, and how many sites are open.
 function renderOverview() {
   if (here || !data) return;
-  const local = data.sites.filter(s => s.open && Core.sameCountry(s.country, home));
+  const nearby = data.sites.filter(s => Core.sameCountry(s.country, home)), local = nearby.filter(s => s.open);
   const list = local.length ? local : data.sites.filter(s => s.open);
+  const teslaOnly = (local.length ? nearby : data.sites).length - list.length;
   $('nearest').replaceChildren(
     el('p', { className: 'big', textContent: list.length.toLocaleString() }),
     el('h2', { textContent: `Tesla charging sites open to any car ${local.length ? `in ${Core.placeName(local[0].country)}` : 'worldwide'}` }),
-    el('p', { className: 'addr', textContent: 'Find the nearest one, or add where you\'re heading to see what\'s on the way.' }));
+    el('p', { className: 'addr', textContent: `${teslaOnly ? `The ones in red (${teslaOnly.toLocaleString()}) are for Tesla cars only. ` : ''}Find the nearest one you can use, or add where you're heading to see what's on the way.` }));
   MapView.overview(list);
 }
 

@@ -1,12 +1,17 @@
 // The map: numbered pins match the list, small dots are every other site in the catalogue.
+// Blue is open to any car, red is for Tesla cars only.
 const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const OPEN = '#0a4a9c', TESLA_ONLY = '#cc2200';
 const MapView = {
-  map: null, dots: null, pins: null, dotsFor: '', fittedFor: null, markers: new Map(),
+  map: null, dots: null, pins: null, dotsFor: 0, fittedFor: null, markers: new Map(),
 
   ready() {
     if (!window.L) return false;
     if (this.map) return true;
     const map = L.map('map', { zoomControl: false, scrollWheelZoom: true, worldCopyJump: true }).setView([30, 0], 2);
+    const key = L.control({ position: 'bottomleft' });
+    key.onAdd = () => el('ul', { className: 'key', ariaLabel: 'Map key' }, el('li', { textContent: 'Any car' }), el('li', { className: 'tesla', textContent: 'Tesla only' }));
+    key.addTo(map);
     L.control.zoom({ position: 'bottomleft' }).addTo(map);
     L.tileLayer(TILES, { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>' }).addTo(map);
     map.attributionControl.setPrefix('');
@@ -29,7 +34,7 @@ const MapView = {
   },
   fit(points, maxZoom = 14) {
     this.map.invalidateSize();
-    this.map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [30, this.top() + 48], paddingBottomRight: [30, 44], maxZoom, animate: false });
+    this.map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [30, this.top() + 48], paddingBottomRight: [30, 60], maxZoom, animate: false });
   },
 
   popup(s) {
@@ -45,16 +50,14 @@ const MapView = {
 
   dotSize() { const z = this.map.getZoom(); return z < 5 ? 2.5 : z < 7 ? 3.5 : 5; },
 
-  // Every site as a dot. Only redrawn when the list or the Tesla-only choice changes.
+  // Every site as a dot, open ones on top. Only redrawn when the site list changes.
   drawDots() {
-    const key = `${data.at} ${$('showTesla').checked}`;
-    if (key === this.dotsFor) return;
-    this.dotsFor = key;
+    if (data.at === this.dotsFor) return;
+    this.dotsFor = data.at;
     this.dots.clearLayers();
     this.dotNow = this.dotSize();
-    for (const s of data.sites) {
-      if (!s.open && !$('showTesla').checked) continue;
-      L.circleMarker([s.lat, s.lon], { renderer: this.canvas, radius: this.dotNow, weight: 1, color: '#fff', fillColor: s.open ? '#0a4a9c' : '#6b7178', fillOpacity: 1 })
+    for (const s of [...data.sites].sort((a, b) => a.open - b.open)) {
+      L.circleMarker([s.lat, s.lon], { renderer: this.canvas, radius: this.dotNow, weight: 1, color: '#fff', fillColor: s.open ? OPEN : TESLA_ONLY, fillOpacity: 1 })
         .bindPopup(() => this.popup(s), this.popupOptions()).addTo(this.dots);
     }
   },
