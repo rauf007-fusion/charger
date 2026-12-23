@@ -58,11 +58,12 @@ const MapView = {
     else if (s.open && off <= ASK_WITHIN) {
       time.textContent = 'Checking the extra time…';
       const current = trip;
-      setTimeout(async () => {
+      const ask = again => setTimeout(async () => {
         if (!time.isConnected) return; // already closed
         try { time.textContent = await extraTime(s, current); }
-        catch { time.textContent = "Couldn't check the extra time"; }
-      }, 250);
+        catch { if (again) ask(false); else time.textContent = "Extra time not available just now"; }
+      }, again ? 250 : 2000);
+      ask(true); // the free route service is sometimes too busy, so try twice
     }
     return [el('p', { className: 'off', textContent: `${Core.about(off, units)} ${from}` }), time.textContent && time];
   },
