@@ -1,5 +1,5 @@
 const DATA_URL = 'https://supercharge.info/service/supercharge/allSites';
-const CACHE = 'charger-data-v1', KEY = 'sites.json', DAY = 864e5;
+const CACHE = 'charger-data-v1', KEY = 'sites-2.json', DAY = 864e5;
 const EXPORT_LIMIT = 500;
 const $ = id => document.getElementById(id);
 const pref = {
@@ -35,7 +35,11 @@ async function download() {
   const sites = Core.trim(await r.json());
   if (!sites.some(s => s.open)) throw new Error('Site list came back empty');
   const fresh = { at: Date.now(), sites };
-  try { await (await caches.open(CACHE)).put(KEY, new Response(JSON.stringify(fresh))); } catch { /* still usable now */ }
+  try {
+    const cache = await caches.open(CACHE);
+    await cache.put(KEY, new Response(JSON.stringify(fresh)));
+    await cache.delete('sites.json'); // the first version's copy
+  } catch { /* still usable now */ }
   return fresh;
 }
 
@@ -63,58 +67,93 @@ const waze = s => `https://waze.com/ul?ll=${s.lat}%2C${s.lon}&navigate=yes`;
 const apple = s => `https://maps.apple.com/?daddr=${s.lat},${s.lon}&dirflg=d`;
 const teslaPage = s => `https://www.tesla.com/findus?location=${encodeURIComponent(s.tesla)}`;
 const isApple = /iPhone|iPad|Macintosh/.test(navigator.userAgent);
-const link = (text, href, className = '') => el('a', { textContent: text, href, className, target: '_blank', rel: 'noopener' });
-const facts = s => [s.stalls && `${s.stalls} stalls`, s.kw && `up to ${s.kw} kW`, Core.plug(s.plugs)].filter(Boolean).join(', ');
-const notes = s => [s.note, s.hours && `Hours: ${s.hours}`].filter(Boolean).join('. ');
-
+const link = (text, href, className = 'btn') => el('a', { textContent: text, href, className, target: '_blank', rel: 'noopener' });
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), use = document.createElementNS(svg.namespaceURI, 'use');
+  use.setAttribute('href', `#i-${name}`);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.append(use);
+  return svg;
+}
 const stopThenOn = s => `https://www.google.com/maps/dir/?api=1&destination=${trip.dest.lat},${trip.dest.lon}&waypoints=${s.lat},${s.lon}&travelmode=driving`;
-const adds = s => s.extra ? `Adds about ${s.extra} min to your journey` : 'Right on your route';
+const onTrip = s => trip && s.extra !== undefined;
+const adds = s => s.extra ? `Adds ${s.extra} min` : 'On your route';
+const notes = s => [s.note, s.hours && `Hours: ${s.hours}`].filter(Boolean).join('. ');
+const summary = s => [s.stalls && `${s.stalls} stalls`, s.kw && `${s.kw} kW`, Core.plug(s.plugs)].filter(Boolean).join(' · ');
+const actions = s => el('div', { className: 'actions' },
+  onTrip(s) ? link('Google Maps with this stop', stopThenOn(s), 'btn main') : link('Directions in Google Maps', directions(s), 'btn main'),
+  link('Waze', waze(s)),
+  isApple && link('Apple Maps', apple(s)),
+  s.tesla && link('Tesla page', teslaPage(s)));
+
+function renderSign(s) {
+  const [number, unit] = Core.distance(s.km, units).split(' ');
+  const fact = (name, text) => text && el('li', {}, icon(name), text);
+  $('nearest').replaceChildren(...[
+    el('p', { className: 'lead', textContent: trip ? `Next on the way to ${trip.dest.name}` : 'Nearest open to any car' }),
+    el('div', { className: 'head' },
+      el('h2', { textContent: s.name }),
+      el('p', { className: 'dist' }, number, el('small', { textContent: unit }))),
+    el('p', { className: 'addr', textContent: [s.address, s.brand && `${s.brand} site`].filter(Boolean).join('. ') }),
+    el('ul', { className: 'facts' },
+      fact('stall', s.stalls && `${s.stalls} stalls`), fact('bolt', s.kw && `${s.kw} kW`), fact('plug', Core.plug(s.plugs)), trip && fact('clock', adds(s))),
+    notes(s) && el('p', { className: 'note', textContent: notes(s) }),
+    actions(s),
+  ].filter(Boolean));
+}
+
+function renderRow(s, i) {
+  const row = el('details', { name: 'site' },
+    el('summary', {},
+      el('span', { className: 'num' }, el('b', { textContent: i + 2 })),
+      el('h3', { textContent: s.name }),
+      el('span', { className: 'd', textContent: Core.distance(s.km, units) }),
+      s.open
+        ? el('p', { className: 'meta' }, trip && el('strong', { textContent: `${adds(s)} · ` }), summary(s))
+        : el('p', { className: 'meta only', textContent: 'Tesla cars only' })),
+    el('div', { className: 'detail' },
+      el('p', { textContent: [s.address, s.brand && `${s.brand} site`].filter(Boolean).join('. ') }),
+      notes(s) && el('p', { className: 'note', textContent: notes(s) }),
+      s.open && actions(s)));
+  row.addEventListener('toggle', () => { if (row.open) MapView.focus(s); });
+  return el('li', { className: s.open ? '' : 'closed' }, row);
+}
 
 function render() {
   if (!here || !data) return;
   const all = trip ? trip.sites : Core.nearest(data.sites, here.lat, here.lon);
   // Eurotunnel terminal sites are only for people crossing, so list them but never lead with one.
   const first = all.find(s => s.open && !/^only for use/i.test(s.note));
-  $('nearest').hidden = $('mapSection').hidden = $('more').hidden = $('maps').hidden = !first;
+  $('nearest').hidden = $('maps').hidden = !first;
+  $('more').hidden = !first && !trip;
   $('clearDest').hidden = !trip;
-  if (!first) return;
-
-  $('nearest').replaceChildren(...[
-    trip && el('p', { className: 'way', textContent: `Next on the way to ${trip.dest.name}` }),
-    el('p', { className: 'dist', textContent: Core.distance(first.km, units) }),
-    el('h2', { textContent: first.name }),
-    el('p', { textContent: first.address }),
-    trip && el('p', { className: 'facts', textContent: adds(first) }),
-    first.brand && el('p', { textContent: `${first.brand} site` }),
-    el('p', { className: 'facts', textContent: facts(first) }),
-    notes(first) && el('p', { className: 'note', textContent: notes(first) }),
-    el('div', { className: 'actions' },
-      trip ? link('Google Maps with this stop', stopThenOn(first), 'btn main')
-        : link('Directions in Google Maps', directions(first), 'btn main'),
-      link('Waze', waze(first), 'btn'),
-      isApple && link('Apple Maps', apple(first), 'btn'),
-      first.tesla && link('Check on Tesla', teslaPage(first), 'btn')),
-  ].filter(Boolean));
-
   const rest = all.filter(s => s !== first && (s.open || $('showTesla').checked));
-  const listed = rest.slice(0, shown);
-  $('list').replaceChildren(...listed.map((s, i) => el('li', { className: s.open ? '' : 'closed' },
-    el('h3', { textContent: `${i + 2}. ${s.name}` }),
-    el('span', { className: 'd', textContent: Core.distance(s.km, units) }),
-    trip && el('p', { className: 'extra', textContent: adds(s) }),
-    !s.open && el('p', { className: 'only', textContent: 'Tesla cars only' }),
-    el('p', { textContent: [s.brand, facts(s)].filter(Boolean).join(', ') }),
-    notes(s) && el('p', { className: 'note', textContent: notes(s) }),
-    s.open && el('div', { className: 'links' },
-      link('Google Maps', trip ? stopThenOn(s) : directions(s)),
-      link('Waze', waze(s)),
-      s.tesla && link('Check on Tesla', teslaPage(s))),
-  )));
-  $('showMore').hidden = rest.length <= shown;
-  $('moreTitle').textContent = trip ? 'Further along' : 'Next nearest';
+  const listed = first ? rest.slice(0, shown) : [];
+  if (first) renderSign(first);
+  $('list').replaceChildren(...listed.map(renderRow));
+  $('showMore').hidden = !first || rest.length <= shown;
+  $('moreTitle').textContent = !first ? 'Nothing open on this route' : trip ? (listed.length ? 'Further along' : 'Nothing else on the way') : 'Next nearest';
+  $('units').hidden = !first;
   $('units').textContent = units === 'mi' ? 'Show km' : 'Show miles';
-  MapView.show([first, ...listed]);
+  MapView.show(first ? [first, ...listed] : []);
 }
+
+// Before the first search: the whole country on the map, and how many sites are open.
+function renderOverview() {
+  if (here || !data) return;
+  const local = data.sites.filter(s => s.open && Core.sameCountry(s.country, home));
+  const list = local.length ? local : data.sites.filter(s => s.open);
+  $('nearest').replaceChildren(
+    el('p', { className: 'big', textContent: list.length.toLocaleString() }),
+    el('h2', { textContent: `Tesla charging sites open to any car ${local.length ? `in ${Core.placeName(local[0].country)}` : 'worldwide'}` }),
+    el('p', { className: 'addr', textContent: 'Find the nearest one, or add where you\'re heading to see what\'s on the way.' }));
+  MapView.overview(list);
+}
+
+const compact = on => {
+  $('card').classList.toggle('compact', on);
+  $('edit').hidden = !on;
+};
 
 // Runs one search at a time: a newer search makes an older one's answer be ignored.
 async function find(getPlace, waiting) {
@@ -138,20 +177,21 @@ async function find(getPlace, waiting) {
     }
     here = place; trip = route; shown = 10;
     saveDest(); renderChoices();
+    compact(!problem);
     say(problem || (trip ? tripLabel() : place.label));
     render();
   } catch (e) {
-    if (mine === request) say(e.message);
+    if (mine === request) { say(e.message); compact(false); }
   }
 }
 
 const position = () => new Promise((ok, fail) => {
-  if (!navigator.geolocation) return fail(new Error("This browser can't share your location. Type a postcode or town instead."));
+  if (!navigator.geolocation) return fail(new Error("This browser can't share your location. Type where you are under From."));
   navigator.geolocation.getCurrentPosition(
-    p => ok({ lat: p.coords.latitude, lon: p.coords.longitude, label: 'Showing chargers near you', live: true, at: Date.now() }),
+    p => ok({ lat: p.coords.latitude, lon: p.coords.longitude, label: 'Near you', live: true, at: Date.now() }),
     e => fail(new Error(e.code === 1
-      ? "Location is turned off for this app. Allow it in your phone's settings, or type a postcode or town."
-      : "Couldn't find your location. Try again, or type a postcode or town.")),
+      ? "Location is turned off for this app. Allow it in your phone's settings, or type where you are under From."
+      : "Couldn't find your location. Try again, or type where you are under From.")),
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
 });
 
@@ -190,7 +230,7 @@ async function searchPlaces(text, country, near) {
     const parts = hit.display_name.split(', '), { country: land, country_code: code, postcode } = hit.address || {};
     const short = parts.filter(p => p !== land && (p !== postcode || p === parts[0])).slice(0, 3);
     if (code !== home && land) short.push(land);
-    return { lat: +hit.lat, lon: +hit.lon, name: parts[0], full: short.join(', '), label: `Showing chargers near ${short.join(', ')}` };
+    return { lat: +hit.lat, lon: +hit.lon, name: parts[0], full: short.join(', '), label: `Near ${short.join(', ')}` };
   }).filter(p => !seen.has(p.full) && seen.add(p.full));
 }
 
@@ -215,7 +255,7 @@ function renderChoices() {
   const groups = [['start', 'place', 'starting point'], ['dest', 'dest', 'destination']]
     .filter(([role, box]) => found[role] && found[role].text === $(box).value.trim() && !(role === 'start' && here?.live));
   $('choices').hidden = !groups.length;
-  $('choiceList').replaceChildren(...groups.flatMap(([role, , title]) => {
+  $('choices').replaceChildren(...groups.flatMap(([role, , title]) => {
     const f = found[role];
     const buttons = f.options.filter(p => p !== f.chosen).slice(0, 5).map(p => {
       const b = el('button', { type: 'button', textContent: p.full });
@@ -235,10 +275,7 @@ function renderChoices() {
       });
       buttons.push(b);
     }
-    return [
-      el('p', { textContent: `Using ${f.chosen.full} as your ${title}.${buttons.length ? '' : ' No other matches.'}` }),
-      ...buttons,
-    ];
+    return [el('p', { textContent: buttons.length ? `Not the right ${title}?` : `No other matches for "${f.text}".` }), ...buttons];
   }));
 }
 
@@ -269,23 +306,20 @@ async function chargersOn(from, dest, line) {
 }
 
 function tripLabel() {
-  if (!trip.sites.some(s => s.open)) return `No open chargers within ${MAX_DETOUR} minutes of your route to ${trip.dest.name}. Clear the destination to see the nearest in any direction.`;
-  return `Showing chargers ahead on the way to ${trip.dest.name}${trip.partial ? '. This is the first part of your route, so check again further along' : ''}`;
+  if (!trip.sites.some(s => s.open)) return `No open chargers within ${MAX_DETOUR} minutes of your route to ${trip.dest.name}.`;
+  return `${here.live ? 'From here' : `${here.name}`} to ${trip.dest.name}${trip.partial ? '. This is the first part of your route, so check again further along' : ''}`;
 }
 
-const locate = () => find(position, 'Finding your location…');
+const locate = () => { $('place').value = ''; find(position, 'Finding your location…'); };
 $('locate').addEventListener('click', locate);
-$('search').addEventListener('submit', e => {
+$('edit').addEventListener('click', () => { compact(false); scrollTo(0, 0); });
+$('journey').addEventListener('submit', e => {
   e.preventDefault();
+  document.activeElement?.blur();
   const text = $('place').value.trim();
-  if (text) { $('place').blur(); find(() => lookup(text, 'start'), 'Looking up that place…'); }
+  if (text) find(() => lookup(text, 'start'), 'Looking up that place…'); else locate();
 });
 $('units').addEventListener('click', () => { units = units === 'mi' ? 'km' : 'mi'; pref.set('units', units); render(); });
-$('trip').addEventListener('submit', e => {
-  e.preventDefault();
-  $('dest').blur();
-  if (here && !here.live) find(async () => here, 'Working out your route…'); else locate();
-});
 $('clearDest').addEventListener('click', () => {
   request++; trip = null; shown = 10;
   $('dest').value = ''; saveDest(); renderChoices();
@@ -339,5 +373,5 @@ $('export').addEventListener('click', () => {
 
 // Start straight away for people who have already allowed location.
 navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted' && !request) locate(); }).catch(() => {});
-load().catch(() => {});
+load().then(renderOverview, () => { if (!here) $('nearest').replaceChildren(el('p', { className: 'lead', textContent: "Couldn't load the charger list. Check your signal, then search again." })); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

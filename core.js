@@ -11,6 +11,7 @@ const Core = {
         id: s.id, tesla: s.locationId || '', ...Core.splitName(s.name || ''),
         open: s.otherEVs === true, stalls: s.stallCount || 0, kw: s.powerKilowatt || 0,
         lat: s.gps.latitude, lon: s.gps.longitude,
+        country: a.country || '',
         address: [a.street, a.city, a.zip].filter(Boolean).join(', '),
         plugs: Object.keys(s.plugs || {}),
         note: /network branded/.test(s.accessNotes) ? '' : s.accessNotes || '', hours: s.hours || '',
@@ -18,11 +19,19 @@ const Core = {
     });
   },
 
-  // "[EV OTM] Chorley, UK - Matrix" -> brand "EV On The Move", name "Chorley - Matrix"
+  // "[EV OTM] Chorley, UK - Matrix" -> brand "EV On The Move", name "Chorley, Matrix"
   splitName(raw) {
     const m = raw.match(/^\[([^\]]+)\]\s*(.*)$/);
     const brand = m ? (m[1] === 'EV OTM' ? 'EV On The Move' : m[1]) : '';
-    return { brand, name: (m ? m[2] : raw).replace(/, UK\b/, '').replace(/\s*\(SC\)/, '') };
+    return { brand, name: (m ? m[2] : raw).replace(/, UK\b/, '').replace(/\s*\(SC\)/, '').replace(/ - /g, ', ') };
+  },
+
+  // supercharge.info's own country names, where they differ from the standard English ones.
+  placeName: country => ({ USA: 'the United States', 'United Kingdom': 'the UK', Netherlands: 'the Netherlands' }[country] || country),
+  sameCountry(country, code) {
+    if (!code) return false;
+    const other = { us: 'USA', tr: 'Turkey', cz: 'Czech Republic' }[code];
+    return country === other || country === new Intl.DisplayNames(['en'], { type: 'region' }).of(code.toUpperCase());
   },
 
   km(aLat, aLon, bLat, bLon) {
@@ -81,17 +90,17 @@ const Core = {
 
   plug(plugs) {
     const has = p => plugs.includes(p);
-    if (has('ccs2')) return 'CCS plug';
-    if (has('ccs1')) return 'NACS and CCS plugs';
-    if (has('nacs') || has('tpc')) return 'NACS plug (CCS cars need an adapter)';
-    if (has('gbt')) return 'GB/T plug';
+    if (has('ccs2')) return 'CCS';
+    if (has('ccs1')) return 'NACS or CCS';
+    if (has('nacs') || has('tpc')) return 'NACS, CCS needs adapter';
+    if (has('gbt')) return 'GB/T';
     return '';
   },
 
   kml(sites) {
     const x = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
     const marks = sites.map(s => {
-      const about = [s.address, s.brand, s.stalls && `${s.stalls} stalls`, s.kw && `up to ${s.kw} kW`, Core.plug(s.plugs), s.note, s.hours].filter(Boolean).join('\n');
+      const about = [s.address, s.brand, s.stalls && `${s.stalls} stalls`, s.kw && `up to ${s.kw} kW`, Core.plug(s.plugs) && `Plug: ${Core.plug(s.plugs)}`, s.note, s.hours].filter(Boolean).join('\n');
       return `<Placemark><name>${x(s.name)}</name><description>${x(about)}</description><Point><coordinates>${s.lon},${s.lat}</coordinates></Point></Placemark>`;
     });
     return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Tesla chargers open to any car</name>\n${marks.join('\n')}\n</Document></kml>\n`;

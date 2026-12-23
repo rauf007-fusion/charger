@@ -1,10 +1,12 @@
 // The map: numbered pins match the list, small dots are every other site in the catalogue.
 const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const MapView = {
-  map: null, dots: null, pins: null, dotsFor: '', fittedFor: null,
+  map: null, dots: null, pins: null, dotsFor: '', fittedFor: null, markers: new Map(),
 
-  create() {
-    const map = L.map('map', { zoomControl: false, dragging: !matchMedia('(pointer: coarse)').matches, scrollWheelZoom: false, worldCopyJump: true });
+  ready() {
+    if (!window.L) return false;
+    if (this.map) return true;
+    const map = L.map('map', { zoomControl: false, scrollWheelZoom: true, worldCopyJump: true }).setView([30, 0], 2);
     L.control.zoom({ position: 'bottomleft' }).addTo(map);
     L.tileLayer(TILES, { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>' }).addTo(map);
     map.attributionControl.setPrefix('');
@@ -12,44 +14,30 @@ const MapView = {
     this.dots = L.layerGroup().addTo(map);
     this.pins = L.featureGroup().addTo(map);
     this.map = map;
-    $('mapBig').addEventListener('click', () => this.full ? history.back() : this.expand());
-    addEventListener('popstate', () => { if (this.full) this.collapse(); });
-    addEventListener('keydown', e => { if (e.key === 'Escape' && this.full) history.back(); });
     new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+    return true;
   },
 
-  // Full screen lets one finger move the map. Inline, one finger scrolls the page instead.
-  expand() {
-    this.full = true;
-    history.pushState({ map: true }, '');
-    $('mapSection').classList.add('full');
-    document.body.classList.add('locked');
-    $('mapBig').textContent = 'Close map';
-    this.map.dragging.enable(); this.map.scrollWheelZoom.enable();
+  // Room taken by the journey card, which sits on top of the map on a phone.
+  top() {
+    const card = $('card').getBoundingClientRect(), map = $('map').getBoundingClientRect();
+    return card.left < map.right && card.right > map.left ? Math.max(0, card.bottom - map.top) : 0;
   },
-  collapse() {
-    this.full = false;
-    $('mapSection').classList.remove('full');
-    document.body.classList.remove('locked');
-    $('mapBig').textContent = 'Full-screen map';
-    if (matchMedia('(pointer: coarse)').matches) this.map.dragging.disable();
-    this.map.scrollWheelZoom.disable();
+  fit(points, maxZoom = 14) {
+    this.map.invalidateSize();
+    this.map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [30, this.top() + 48], paddingBottomRight: [30, 44], maxZoom, animate: false });
   },
 
   popup(s) {
-    const near = s.km ?? Core.km(here.lat, here.lon, s.lat, s.lon);
     return el('div', { className: 'pop' },
       el('strong', { textContent: s.name }),
-      el('p', { textContent: `${Core.distance(near, units)}${trip && s.extra === undefined ? ' in a straight line' : ''}` }),
-      trip && s.extra !== undefined && el('p', { textContent: adds(s) }),
+      here && el('p', { textContent: Core.distance(s.km ?? Core.km(here.lat, here.lon, s.lat, s.lon), units) + (trip && !onTrip(s) ? ' in a straight line' : '') + (onTrip(s) ? `. ${adds(s)}` : '') }),
       !s.open && el('p', { className: 'only', textContent: 'Tesla cars only' }),
-      el('p', { textContent: [s.brand, facts(s)].filter(Boolean).join(', ') }),
+      el('p', { textContent: summary(s) }),
       notes(s) && el('p', { textContent: notes(s) }),
-      s.open && el('div', { className: 'links' },
-        link('Google Maps', trip && s.extra !== undefined ? stopThenOn(s) : directions(s)),
-        link('Waze', waze(s)),
-        s.tesla && link('Check on Tesla', teslaPage(s))));
+      s.open && actions(s));
   },
+  popupOptions() { return { maxWidth: 250, minWidth: 210, autoPanPaddingTopLeft: [10, this.top() + 10], autoPanPaddingBottomRight: [10, 30] }; },
 
   // Every site as a dot. Only redrawn when the list or the Tesla-only choice changes.
   drawDots() {
@@ -59,32 +47,55 @@ const MapView = {
     this.dots.clearLayers();
     for (const s of data.sites) {
       if (!s.open && !$('showTesla').checked) continue;
-      L.circleMarker([s.lat, s.lon], { renderer: this.canvas, radius: 5, weight: 1.5, color: '#fff', fillColor: s.open ? '#0a4a9c' : '#8a8f96', fillOpacity: 1 })
-        .bindPopup(() => this.popup(s), { maxWidth: 260 }).addTo(this.dots);
+      L.circleMarker([s.lat, s.lon], { renderer: this.canvas, radius: 5, weight: 1.5, color: '#fff', fillColor: s.open ? '#0a4a9c' : '#6b7178', fillOpacity: 1 })
+        .bindPopup(() => this.popup(s), this.popupOptions()).addTo(this.dots);
     }
+  },
+
+  overview(sites) {
+    if (!this.ready()) return;
+    // Leave out the few most remote sites so one far-off island doesn't shrink the country.
+    const cut = list => { const v = list.sort((a, b) => a - b), n = Math.floor(v.length * 0.01); return [v[n], v[v.length - 1 - n]]; };
+    const [s, n] = cut(sites.map(p => p.lat)), [w, e] = cut(sites.map(p => p.lon));
+    this.fit([[s, w], [n, e]]);
+    this.drawDots();
+  },
+
+  focus(s) {
+    const marker = this.markers.get(s.id);
+    if (!marker) return;
+    this.map.closePopup();
+    this.map.panTo(marker.getLatLng(), { animate: false });
+    if (matchMedia('(min-width:900px)').matches) marker.openPopup();
   },
 
   // listed: the sites shown on the page, in order.
   show(listed) {
-    if (!window.L) { $('mapSection').hidden = true; return; }
-    if (!this.map) this.create();
+    if (!this.ready()) return;
     this.pins.clearLayers();
-    if (trip) L.polyline(trip.line.map(([x, y]) => [y, x]), { color: '#d6127e', weight: 5, opacity: 0.8, interactive: false }).addTo(this.pins);
+    this.markers.clear();
+    const line = trip ? trip.line.map(([x, y]) => [y, x]) : [];
+    if (trip) {
+      L.polyline(line, { color: '#fff', weight: 9, opacity: 0.9, interactive: false }).addTo(this.pins);
+      L.polyline(line, { color: '#e0218a', weight: 5, interactive: false }).addTo(this.pins);
+    }
     const icon = (className, text, size, anchor) => L.divIcon({ className, html: el('span', { textContent: text }), iconSize: size, iconAnchor: anchor, popupAnchor: [0, -anchor[1] + 4] });
-    listed.forEach((s, i) => L.marker([s.lat, s.lon], {
-      icon: icon(`pin${i ? '' : ' first'}${s.open ? '' : ' closed'}`, `${i + 1}`, [32, 40], [16, 40]),
-      title: `${i + 1}. ${s.name}`, zIndexOffset: 1000 - i * 10,
-    }).bindPopup(() => this.popup(s), { maxWidth: 260 }).addTo(this.pins));
-    const mark = (p, className, text, title) => L.marker([p.lat, p.lon], { icon: icon(className, text, [22, 22], [11, 11]), title, zIndexOffset: -1000, interactive: false }).addTo(this.pins);
-    mark(here, 'me', '', 'Start');
-    if (trip) mark(trip.dest, 'end', '', trip.dest.name);
+    listed.forEach((s, i) => {
+      const [w, h] = i ? [32, 39] : [42, 51];
+      const marker = L.marker([s.lat, s.lon], {
+        icon: icon(`pin${i ? '' : ' first'}${s.open ? '' : ' closed'}`, `${i + 1}`, [w, h], [w / 2, h]),
+        title: `${i + 1}. ${s.name}`, zIndexOffset: 1000 - i * 10,
+      }).bindPopup(() => this.popup(s), this.popupOptions()).addTo(this.pins);
+      this.markers.set(s.id, marker);
+    });
+    const mark = (p, className, title) => L.marker([p.lat, p.lon], { icon: icon(className, '', [22, 22], [11, 11]), title, zIndexOffset: -1000, interactive: false }).addTo(this.pins);
+    mark(here, 'me', 'Start');
+    if (trip) mark(trip.dest, 'end', trip.dest.name);
 
     const view = trip || here;
     if (view !== this.fittedFor) {
       this.fittedFor = view;
-      const points = trip ? [...trip.line.map(([x, y]) => [y, x]), ...listed.map(p => [p.lat, p.lon])] : [here, ...listed.slice(0, 4)].map(p => [p.lat, p.lon]);
-      this.map.invalidateSize();
-      this.map.fitBounds(L.latLngBounds(points), { padding: [36, 44], maxZoom: 14, animate: false });
+      this.fit([...line, [here.lat, here.lon], ...listed.slice(0, trip ? undefined : 4).map(p => [p.lat, p.lon])]);
     }
     this.drawDots();
   },
