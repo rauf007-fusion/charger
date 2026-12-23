@@ -54,6 +54,7 @@ const MapView = {
       here && !(trip && !onTrip(s) && Core.offRoute(s, trip.line).tip === 'start') && el('p', { textContent: trip ? `${away} from your start` : away }),
       !s.open && el('p', { className: 'only', textContent: 'Tesla cars only' }),
       el('p', { textContent: summary(s) }),
+      checkMark(s),
       notes(s) && el('p', { textContent: notes(s) }),
       s.open && actions(s));
   },
