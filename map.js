@@ -14,6 +14,10 @@ const MapView = {
     this.dots = L.layerGroup().addTo(map);
     this.pins = L.featureGroup().addTo(map);
     this.map = map;
+    map.on('zoomend', () => {
+      const size = this.dotSize();
+      if (size !== this.dotNow) { this.dotNow = size; this.dots.eachLayer(d => d.setRadius(size)); }
+    });
     new ResizeObserver(() => map.invalidateSize()).observe($('map'));
     return true;
   },
@@ -39,15 +43,18 @@ const MapView = {
   },
   popupOptions() { return { maxWidth: 250, minWidth: 210, autoPanPaddingTopLeft: [10, this.top() + 10], autoPanPaddingBottomRight: [10, 30] }; },
 
+  dotSize() { const z = this.map.getZoom(); return z < 5 ? 2.5 : z < 7 ? 3.5 : 5; },
+
   // Every site as a dot. Only redrawn when the list or the Tesla-only choice changes.
   drawDots() {
     const key = `${data.at} ${$('showTesla').checked}`;
     if (key === this.dotsFor) return;
     this.dotsFor = key;
     this.dots.clearLayers();
+    this.dotNow = this.dotSize();
     for (const s of data.sites) {
       if (!s.open && !$('showTesla').checked) continue;
-      L.circleMarker([s.lat, s.lon], { renderer: this.canvas, radius: 5, weight: 1.5, color: '#fff', fillColor: s.open ? '#0a4a9c' : '#6b7178', fillOpacity: 1 })
+      L.circleMarker([s.lat, s.lon], { renderer: this.canvas, radius: this.dotNow, weight: 1, color: '#fff', fillColor: s.open ? '#0a4a9c' : '#6b7178', fillOpacity: 1 })
         .bindPopup(() => this.popup(s), this.popupOptions()).addTo(this.dots);
     }
   },
@@ -57,7 +64,9 @@ const MapView = {
     // Leave out the few most remote sites so one far-off island doesn't shrink the country.
     const cut = list => { const v = list.sort((a, b) => a - b), n = Math.floor(v.length * 0.01); return [v[n], v[v.length - 1 - n]]; };
     const [s, n] = cut(sites.map(p => p.lat)), [w, e] = cut(sites.map(p => p.lon));
-    this.fit([[s, w], [n, e]]);
+    // Let the country run under the card here, so it isn't squeezed into the gap below.
+    this.map.invalidateSize();
+    this.map.fitBounds([[s, w], [n, e]], { paddingTopLeft: [8, 8], paddingBottomRight: [8, 30], animate: false });
     this.drawDots();
   },
 
