@@ -11,7 +11,8 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="vendor/leaflet.css?v=4">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <header>
@@ -34,6 +35,13 @@
 </header>
 <main>
   <section id="nearest" hidden></section>
+  <section id="mapSection" aria-label="Map of chargers" hidden>
+    <div id="map"></div>
+    <div class="mapBar">
+      <p>Tap a pin for details. Numbers match the list below, and dots are other open sites.</p>
+      <button id="mapBig" type="button">Full-screen map</button>
+    </div>
+  </section>
   <section id="more" hidden>
     <div class="bar">
       <h2 id="moreTitle">Next nearest</h2>
@@ -58,13 +66,15 @@
 <footer>
   <p>Without a destination, distances are in a straight line, so the drive will be longer. With one, they are by road, and times don't allow for traffic. The app can't see whether a stall is free or working.</p>
   <p>The open-to-all information is kept up by volunteers at <a href="https://supercharge.info">supercharge.info</a>. Confirm a site in the Tesla app before you rely on it.</p>
-  <p>Your location stays on this phone unless you add a destination. Then your start and destination go to a <a href="https://routing.openstreetmap.de/about.html">route service run by FOSSGIS</a>, which keeps a log. Places you type are looked up with OpenStreetMap.</p>
+  <p>Your exact location stays on this phone unless you add a destination. The map loads pictures of your area from OpenStreetMap, so it can tell roughly where you're looking. If you add a destination, your start and destination go to a <a href="https://routing.openstreetmap.de/about.html">route service run by FOSSGIS</a>, which keeps a log. Places you type are looked up with OpenStreetMap.</p>
   <p>Place and route data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a></p>
   <p id="age"></p>
   <button id="refresh" type="button">Refresh site list</button>
   <p>Not made by or connected to Tesla.</p>
 </footer>
-<script src="core.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="core.js?v=4"></script>
+<script src="vendor/leaflet.js?v=4"></script>
+<script src="map.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

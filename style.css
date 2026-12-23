@@ -52,3 +52,28 @@ li.closed .only{color:light-dark(#b3261e,#ff9c94);font-weight:600}
 #showMore{width:100%;margin-top:8px}
 footer{border-top:1px solid var(--line);color:var(--soft);font-size:15px;padding-bottom:calc(28px + env(safe-area-inset-bottom))}
 footer a{color:var(--link)}
+#mapSection{padding-top:0;padding-bottom:16px;padding-left:0;padding-right:0}
+#map{height:min(56vh,420px);background:light-dark(#dfe7ee,#12263d);font:inherit;z-index:0}
+.mapBar{display:flex;align-items:center;gap:14px;padding:12px max(16px,calc((100vw - 640px)/2)) 0}
+.mapBar p{flex:1;margin:0;color:var(--soft);font-size:15px;line-height:1.35}
+.mapBar button{flex:none}
+#mapSection.full{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;background:var(--bg);padding:env(safe-area-inset-top) 0 calc(12px + env(safe-area-inset-bottom))}
+.full #map{flex:1;height:auto}
+body.locked{overflow:hidden}
+.leaflet-container .leaflet-control-zoom a{width:44px;height:44px;line-height:42px;font-size:24px}
+.leaflet-control-attribution{font-size:12px}
+.pin span{position:relative;display:flex;align-items:center;justify-content:center;width:32px;height:32px;z-index:0}
+.pin span::before{content:'';position:absolute;inset:0;z-index:-1;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#0a4a9c;border:2px solid #fff;box-shadow:0 1px 4px #0007}
+.pin{color:#fff;font:800 15px/1 Overpass,Arial,sans-serif}
+.pin.first{color:#10202f}.pin.first span::before{background:var(--yellow);border-color:#10202f}
+.pin.closed span::before{background:#6b7178}
+.me span,.end span{display:block;width:22px;height:22px;border-radius:50%;background:#1a73e8;border:4px solid #fff;box-shadow:0 0 0 2px #1a73e8,0 1px 6px #0008}
+.end span{background:#d6127e;box-shadow:0 0 0 2px #d6127e,0 1px 6px #0008}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--bg);color:var(--ink)}
+.leaflet-container a.leaflet-popup-close-button{width:36px;height:36px;line-height:36px;font-size:22px;color:var(--soft)}
+.leaflet-popup-content{font:16px/1.35 Overpass,Arial,sans-serif;margin:14px 16px}
+.pop strong{display:block;font-size:18px;padding-right:20px}.pop p{margin:4px 0}
+.pop .only{color:light-dark(#b3261e,#ff9c94);font-weight:600}
+.pop .links{display:flex;flex-wrap:wrap;gap:0 18px}
+.leaflet-container .pop .links a{color:var(--link);font-weight:600;min-height:44px;display:inline-flex;align-items:center}
+@media(prefers-color-scheme:dark){.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.9)}}

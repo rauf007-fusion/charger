@@ -75,7 +75,7 @@ function render() {
   const all = trip ? trip.sites : Core.nearest(data.sites, here.lat, here.lon);
   // Eurotunnel terminal sites are only for people crossing, so list them but never lead with one.
   const first = all.find(s => s.open && !/^only for use/i.test(s.note));
-  $('nearest').hidden = $('more').hidden = $('maps').hidden = !first;
+  $('nearest').hidden = $('mapSection').hidden = $('more').hidden = $('maps').hidden = !first;
   $('clearDest').hidden = !trip;
   if (!first) return;
 
@@ -97,8 +97,9 @@ function render() {
   ].filter(Boolean));
 
   const rest = all.filter(s => s !== first && (s.open || $('showTesla').checked));
-  $('list').replaceChildren(...rest.slice(0, shown).map(s => el('li', { className: s.open ? '' : 'closed' },
-    el('h3', { textContent: s.name }),
+  const listed = rest.slice(0, shown);
+  $('list').replaceChildren(...listed.map((s, i) => el('li', { className: s.open ? '' : 'closed' },
+    el('h3', { textContent: `${i + 2}. ${s.name}` }),
     el('span', { className: 'd', textContent: Core.distance(s.km, units) }),
     trip && el('p', { className: 'extra', textContent: adds(s) }),
     !s.open && el('p', { className: 'only', textContent: 'Tesla cars only' }),
@@ -112,6 +113,7 @@ function render() {
   $('showMore').hidden = rest.length <= shown;
   $('moreTitle').textContent = trip ? 'Further along' : 'Next nearest';
   $('units').textContent = units === 'mi' ? 'Show km' : 'Show miles';
+  MapView.show([first, ...listed]);
 }
 
 // Runs one search at a time: a newer search makes an older one's answer be ignored.
