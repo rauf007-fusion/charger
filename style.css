@@ -3,6 +3,7 @@
 :root{color-scheme:light dark;--sign:#0a4a9c;--tesla:#cc2200;--yellow:#ffd400;--route:#e0218a;--night:#10202f;
   --bg:light-dark(#fff,#0b1726);--ink:light-dark(#10202f,#eef4fb);--soft:light-dark(#4b5c6d,#b0c0d2);
   --line:light-dark(#dbe3eb,#24384f);--fill:light-dark(#eef3f8,#16273b);--link:light-dark(#0a4a9c,#8fc0ff);--bad:light-dark(#b3261e,#ff9c94);
+  --peek:calc(92px + env(safe-area-inset-bottom));
   --gutter:max(16px,env(safe-area-inset-left),env(safe-area-inset-right))}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -14,11 +15,11 @@ button,.btn{font-family:inherit;font-weight:600;font-size:17px;line-height:1.2;m
 button:disabled{opacity:.6}
 :focus-visible{outline:3px solid var(--route);outline-offset:2px}
 
-/* map with the journey card on top */
-.stage{display:grid;grid-template:minmax(58svh,auto)/minmax(0,1fr)}
+/* phone: the map fills the screen, with the journey card on top and the results in a panel that opens from a bar */
+.stage{position:fixed;inset:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr)}
 .stage>*{grid-area:1/1}
 #map{height:100%;background:light-dark(#aad3df,#12263d);font:inherit;z-index:0}
-#card{z-index:1;align-self:start;margin:calc(10px + env(safe-area-inset-top)) var(--gutter) 116px;padding:14px;background:var(--bg);border-radius:16px;box-shadow:0 2px 14px #0a1a2e40;display:grid;gap:10px}
+#card{z-index:1;align-self:start;margin:calc(10px + env(safe-area-inset-top)) var(--gutter) 0;max-height:calc(100dvh - var(--peek) - 20px);overflow-y:auto;padding:14px;background:var(--bg);border-radius:16px;box-shadow:0 2px 14px #0a1a2e40;display:grid;gap:10px}
 h1{font-size:21px;line-height:1.15;font-weight:800;margin:0;text-wrap:balance}
 #journey{display:grid;gap:8px}
 .row{display:flex;align-items:center;background:var(--fill);border-radius:10px;padding-left:12px;position:relative}
@@ -39,10 +40,30 @@ h1{font-size:21px;line-height:1.15;font-weight:800;margin:0;text-wrap:balance}
 #choices{display:grid;gap:8px;max-height:40svh;overflow-y:auto}
 #choices p{color:var(--soft);line-height:1.3}
 #choices button{justify-content:flex-start;text-align:left;min-height:44px;padding:8px 12px}
-#locate{z-index:1;place-self:end;margin:0 var(--gutter) 54px 0;width:50px;height:50px;padding:0;border:0;border-radius:50%;box-shadow:0 2px 10px #0a1a2e4d}
+#locate{z-index:1;place-self:end;margin:0 var(--gutter) calc(var(--peek) + 32px) 0;width:50px;height:50px;padding:0;border:0;border-radius:50%;box-shadow:0 2px 10px #0a1a2e4d}
+
+/* the bar and the panel it opens */
+#sheet{position:fixed;inset:auto 0 0;z-index:2;max-height:64dvh;min-height:var(--peek);display:flex;flex-direction:column;background:var(--bg);border-radius:20px 20px 0 0;overflow:hidden;box-shadow:0 -2px 14px #0a1a2e40;transform:translateY(calc(100% - var(--peek)));transition:transform .25s ease-out}
+#sheet.open{transform:none}
+#details{overflow-y:auto;overscroll-behavior:contain;flex:0 1 auto;visibility:hidden;transition:visibility 0s .25s}
+.open #details{visibility:visible;transition:none}
+#peek{flex:none;position:relative;height:var(--peek);width:100%;padding:0 20px env(safe-area-inset-bottom) 24px;border:0;border-radius:0;background:var(--sign);color:#fff;justify-content:flex-start;text-align:left;gap:12px;touch-action:none}
+#peek::before{content:'';position:absolute;inset:7px 7px calc(7px + env(safe-area-inset-bottom));border:3px solid #fff;border-radius:14px;pointer-events:none}
+#peek .sum{flex:1;display:grid;gap:3px}
+#peekName{font-size:20px;line-height:1.1;font-weight:800;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#peekMeta{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#peekMeta:empty,#peekDist:empty{display:none}
+#peekDist{font-size:28px;line-height:.95;font-weight:800;text-align:right}
+#peekDist small{display:block;font-size:15px;line-height:1.2;font-weight:600}
+.hide{display:none;flex:1}
+.open #peek{height:52px;padding-bottom:0}
+.open #peek::before,.open #peek .sum,.open #peekDist{display:none}
+.open .hide{display:block}
+.open #peek svg{transform:rotate(180deg)}
+.open .sign{padding-top:14px}.open .sign::before{top:0}
 
 /* the answer, as a motorway sign */
-.sign{position:relative;z-index:2;margin-top:-22px;background:var(--sign);color:#fff;border-radius:20px 20px 0 0;padding:22px calc(var(--gutter) + 6px) 24px}
+.sign{position:relative;background:var(--sign);color:#fff;padding:22px calc(var(--gutter) + 6px) 24px}
 .sign::before{content:'';position:absolute;inset:7px;border:3px solid #fff;border-radius:14px;pointer-events:none}
 .sign .lead{font-weight:600;margin-bottom:6px}
 .sign .head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:start}
@@ -108,7 +129,9 @@ footer .bar{margin-top:10px}
 .leaflet-left .key.leaflet-control{margin:0 0 28px var(--gutter)}
 .leaflet-container .leaflet-control-zoom{display:none}
 @media(pointer:fine){.leaflet-container .leaflet-control-zoom{display:block}.leaflet-container .leaflet-control-zoom a{width:40px;height:40px;line-height:38px;font-size:22px;background:var(--bg);color:var(--link);border-color:var(--line)}}
-.leaflet-bottom{bottom:22px}
+.leaflet-bottom{bottom:var(--peek)}
+.leaflet-container .leaflet-control-attribution{padding-bottom:2px}
+body:has(#sheet.open) .leaflet-bottom{bottom:var(--sheet)}
 .leaflet-container .leaflet-control-attribution{font-size:12px;background:light-dark(#ffffffd9,#0b1726d9);color:var(--soft)}
 .leaflet-container .leaflet-control-attribution a{color:var(--link)}
 .pin{color:#fff;font:800 15px/1 Overpass,Arial,sans-serif}
@@ -130,21 +153,23 @@ footer .bar{margin-top:10px}
 .leaflet-container .pop .btn.main{color:var(--night)}
 .pop .off{font-weight:600}
 .pop .actions{margin-top:10px;gap:8px}
-@media(max-width:899px){.stage:has(.leaflet-popup) :is(.key,#locate){visibility:hidden}}
+@media(max-width:899px){.stage:is(:has(.leaflet-popup),:has(~#sheet.open)) :is(.key,#locate){visibility:hidden}}
 @media(prefers-color-scheme:dark){.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.9)}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}#sheet{transition:none}}
 
 /* computer: results on the left, map on the right */
 @media(min-width:900px){
   body{display:grid;grid-template-columns:440px minmax(0,1fr);grid-template-rows:auto auto 1fr}
-  .stage{display:contents}
+  .stage,#sheet,#details{display:contents}
+  #details{visibility:visible}
+  #peek{display:none}
+  .sign,.open .sign{padding-top:22px}.open .sign::before{top:7px}
   #map{grid-area:1/2/4/3;position:sticky;top:0;height:100vh}
-  #card{grid-area:1/1;margin:0;border-radius:0;box-shadow:none;padding:22px var(--gutter)}
+  #card{grid-area:1/1;margin:0;max-height:none;border-radius:0;box-shadow:none;padding:22px var(--gutter)}
   .compact{padding:16px var(--gutter)!important}
   #locate{grid-area:1/2;place-self:start end;position:sticky;top:20px;margin:20px}
   main{grid-area:2/1}footer{grid-area:3/1;align-content:start}
-  .sign{margin:0;border-radius:0}
-  .leaflet-bottom{bottom:0}
+  .leaflet-bottom,body:has(#sheet.open) .leaflet-bottom{bottom:0}
   .leaflet-left .key.leaflet-control{margin:0 0 20px 20px}
   .leaflet-left .leaflet-control-zoom{margin-left:20px}
 }

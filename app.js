@@ -21,6 +21,17 @@ function el(tag, props = {}, ...kids) {
   e.append(...kids.filter(Boolean));
   return e;
 }
+// On a phone the results sit in a bar at the bottom that opens and closes. On a wide screen they always show.
+function showSheet(open) {
+  $('sheet').classList.toggle('open', open);
+  $('peek').setAttribute('aria-expanded', open);
+  if (open) $('details').scrollTop = 0;
+}
+function peek(name, meta = '', dist = '') {
+  $('peekName').textContent = name; $('peekMeta').textContent = meta; 
+  const [number, unit] = dist.split(' ');
+  $('peekDist').replaceChildren(...(dist ? [number, el('small', { textContent: unit })] : []));
+}
 const say = text => { $('status').textContent = text; };
 
 async function readSaved() {
@@ -88,6 +99,7 @@ const actions = s => el('div', { className: 'actions' },
   s.tesla && link('Tesla page', teslaPage(s)));
 
 function renderSign(s) {
+  peek(s.name, [trip && adds(s), s.stalls && `${s.stalls} stalls`, s.kw && `${s.kw} kW`].filter(Boolean).join(' · '), Core.distance(s.km, units));
   const [number, unit] = Core.distance(s.km, units).split(' ');
   const fact = (name, text) => text && el('li', {}, icon(name), text);
   $('nearest').replaceChildren(...[
@@ -130,7 +142,7 @@ function render() {
   $('clearDest').hidden = !trip;
   const rest = all.filter(s => s !== first && (s.open || $('showTesla').checked));
   const listed = first ? rest.slice(0, shown) : [];
-  if (first) renderSign(first);
+  if (first) renderSign(first); else peek('Nothing open on this route', 'Tap to see your options');
   $('list').replaceChildren(...listed.map(renderRow));
   $('showMore').hidden = !first || rest.length <= shown;
   $('moreTitle').textContent = !first ? 'Nothing open on this route' : trip ? (listed.length ? 'Further along' : 'Nothing else on the way') : 'Next nearest';
@@ -145,9 +157,11 @@ function renderOverview() {
   const nearby = data.sites.filter(s => Core.sameCountry(s.country, home)), local = nearby.filter(s => s.open);
   const list = local.length ? local : data.sites.filter(s => s.open);
   const teslaOnly = (local.length ? nearby : data.sites).length - list.length;
+  const where = local.length ? `in ${Core.placeName(local[0].country)}` : 'worldwide';
+  peek(`${list.length.toLocaleString()} sites open to any car ${where}`, teslaOnly ? `${teslaOnly.toLocaleString()} more are for Teslas only` : '');
   $('nearest').replaceChildren(
     el('p', { className: 'big', textContent: list.length.toLocaleString() }),
-    el('h2', { textContent: `Tesla charging sites open to any car ${local.length ? `in ${Core.placeName(local[0].country)}` : 'worldwide'}` }),
+    el('h2', { textContent: `Tesla charging sites open to any car ${where}` }),
     el('p', { className: 'addr', textContent: `${teslaOnly ? `The ones in red (${teslaOnly.toLocaleString()}) are for Tesla cars only. ` : ''}Find the nearest one you can use, or add where you're heading to see what's on the way.` }));
   MapView.overview(list);
 }
@@ -326,7 +340,15 @@ function tripLabel() {
 
 const locate = () => { $('place').value = ''; find(position, 'Finding your location…'); };
 $('locate').addEventListener('click', locate);
-$('edit').addEventListener('click', () => { compact(false); scrollTo(0, 0); });
+$('edit').addEventListener('click', () => { compact(false); showSheet(false); });
+let swipeFrom = 0, swiped = false;
+$('peek').addEventListener('pointerdown', e => { swipeFrom = e.clientY; swiped = false; });
+$('peek').addEventListener('pointerup', e => {
+  const moved = e.clientY - swipeFrom;
+  if (Math.abs(moved) > 24) { swiped = true; showSheet(moved < 0); }
+});
+$('peek').addEventListener('click', () => { if (!swiped) showSheet(!$('sheet').classList.contains('open')); swiped = false; });
+new ResizeObserver(() => document.documentElement.style.setProperty('--sheet', `${$('sheet').offsetHeight}px`)).observe($('sheet'));
 $('journey').addEventListener('submit', e => {
   e.preventDefault();
   document.activeElement?.blur();
@@ -387,5 +409,5 @@ $('export').addEventListener('click', () => {
 
 // Start straight away for people who have already allowed location.
 navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted' && !request) locate(); }).catch(() => {});
-load().then(renderOverview, () => { if (!here) $('nearest').replaceChildren(el('p', { className: 'lead', textContent: "Couldn't load the charger list. Check your signal, then search again." })); });
+load().then(renderOverview, () => { if (here) return; peek("Couldn't load the charger list", 'Check your signal, then search again.'); $('nearest').replaceChildren(el('p', { className: 'lead', textContent: "Couldn't load the charger list. Check your signal, then search again." })); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

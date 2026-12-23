@@ -19,6 +19,7 @@ const MapView = {
     this.dots = L.layerGroup().addTo(map);
     this.pins = L.featureGroup().addTo(map);
     this.map = map;
+    map.on('click', () => showSheet(false));
     map.on('zoomend', () => {
       const size = this.dotSize();
       if (size !== this.dotNow) { this.dotNow = size; this.dots.eachLayer(d => d.setRadius(size)); }
@@ -32,9 +33,14 @@ const MapView = {
     const card = $('card').getBoundingClientRect(), map = $('map').getBoundingClientRect();
     return card.left < map.right && card.right > map.left ? Math.max(0, card.bottom - map.top) : 0;
   },
+  // Room taken by the results at the bottom on a phone: the closed bar, or the whole panel when it's open.
+  bottom(closed = false) {
+    if (matchMedia('(min-width:900px)').matches) return 0;
+    return closed || !$('sheet').classList.contains('open') ? parseFloat(getComputedStyle($('sheet')).minHeight) : $('sheet').offsetHeight;
+  },
   fit(points, maxZoom = 14) {
     this.map.invalidateSize();
-    this.map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [30, this.top() + 48], paddingBottomRight: [30, 60], maxZoom, animate: false });
+    this.map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [30, this.top() + 48], paddingBottomRight: [30, this.bottom(true) + 64], maxZoom, animate: false });
   },
 
   popup(site) {
@@ -70,7 +76,8 @@ const MapView = {
   // The room left for a card is worked out as it opens, because the journey card changes size.
   bindPopup(layer, s) {
     return layer.bindPopup(() => {
-      const top = this.top() + 10, bottom = 40, size = this.map.getSize(), width = Math.min(290, size.x - 54);
+      showSheet(false);
+      const top = this.top() + 10, bottom = this.bottom() + 28, size = this.map.getSize(), width = Math.min(290, size.x - 54);
       Object.assign(layer.getPopup().options, {
         minWidth: width, maxWidth: width, maxHeight: Math.max(150, size.y - top - bottom - 22),
         autoPanPaddingTopLeft: [10, top], autoPanPaddingBottomRight: [10, bottom],
@@ -98,9 +105,10 @@ const MapView = {
     // Leave out the few most remote sites so one far-off island doesn't shrink the country.
     const cut = list => { const v = list.sort((a, b) => a - b), n = Math.floor(v.length * 0.01); return [v[n], v[v.length - 1 - n]]; };
     const [s, n] = cut(sites.map(p => p.lat)), [w, e] = cut(sites.map(p => p.lon));
-    // Let the country run under the card here, so it isn't squeezed into the gap below.
+    // On a short screen let the country run under the card, so it isn't squeezed into the gap below.
     this.map.invalidateSize();
-    this.map.fitBounds([[s, w], [n, e]], { paddingTopLeft: [8, 8], paddingBottomRight: [8, 30], animate: false });
+    const bottom = this.bottom(true) + 24, top = Math.max(8, Math.min(this.top() + 8, this.map.getSize().y - bottom - 360));
+    this.map.fitBounds([[s, w], [n, e]], { paddingTopLeft: [8, top], paddingBottomRight: [8, bottom], animate: false });
     this.drawDots();
   },
 
@@ -108,7 +116,9 @@ const MapView = {
     const marker = this.markers.get(s.id);
     if (!marker) return;
     this.map.closePopup();
-    this.map.panTo(marker.getLatLng(), { animate: false });
+    // Centre it in the part of the map that isn't covered.
+    const middle = this.map.project(marker.getLatLng()).add([0, (this.bottom() - this.top()) / 2]);
+    this.map.panTo(this.map.unproject(middle), { animate: false });
     if (matchMedia('(min-width:900px)').matches) marker.openPopup();
   },
 
