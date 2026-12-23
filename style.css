@@ -17,6 +17,11 @@ input[type=search]{flex:1;font:inherit;min-height:48px;padding:8px 12px;border:2
 #clearDest{min-height:44px;border:0;padding:8px 0;text-decoration:underline}
 #status{margin:12px 0 0;font-weight:600}
 #status:empty{display:none}
+#choices summary{min-height:44px;display:flex;align-items:center;color:var(--link);font-weight:600;text-decoration:underline;cursor:pointer}
+#choiceList{display:grid;gap:8px}
+#choiceList p{margin:8px 0 0}
+#choiceList button{justify-content:flex-start;text-align:left;border-color:var(--line)}
+#choiceList .all{border-color:var(--link)}
 #nearest{background:var(--sign);color:#fff;padding-top:24px;padding-bottom:28px}
 #nearest .way{font-weight:600;margin:0 0 6px}
 #nearest .dist{font-size:64px;line-height:1;font-weight:800;margin:0}

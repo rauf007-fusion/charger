@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <header>
@@ -27,6 +27,10 @@
     <div><input id="place" type="search" autocomplete="postal-code" enterkeyhint="search" placeholder="e.g. LS10 1AD"><button type="submit">Search</button></div>
   </form>
   <p id="status" role="status"></p>
+  <details id="choices" hidden>
+    <summary>Not the right place?</summary>
+    <div id="choiceList"></div>
+  </details>
 </header>
 <main>
   <section id="nearest" hidden></section>
@@ -60,7 +64,7 @@
   <button id="refresh" type="button">Refresh site list</button>
   <p>Not made by or connected to Tesla.</p>
 </footer>
-<script src="core.js?v=2"></script>
-<script src="app.js?v=2"></script>
+<script src="core.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

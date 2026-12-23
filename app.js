@@ -127,7 +127,6 @@ async function find(getPlace, waiting) {
     try { await list; } catch { throw new Error("Couldn't load the charger list. Check your signal and try again."); }
     if (mine !== request) return;
     const to = $('dest').value.trim();
-    saveDest();
     let route = null, problem = '';
     if (to) {
       say('Working out your route…');
@@ -136,6 +135,7 @@ async function find(getPlace, waiting) {
       if (mine !== request) return;
     }
     here = place; trip = route; shown = 10;
+    saveDest(); renderChoices();
     say(problem || (trip ? tripLabel() : place.label));
     render();
   } catch (e) {
@@ -153,35 +153,97 @@ const position = () => new Promise((ok, fail) => {
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
 });
 
-const places = new Map();
-// near: prefer matches in the same part of the world, so "Newcastle" means the closer one.
-async function lookup(text, near) {
-  const box = near ? `&viewbox=${[near.lon - 6, near.lat + 6, near.lon + 6, near.lat - 6].map(Math.round)}` : '';
-  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(text)}${box}`;
-  if (places.has(url)) return places.get(url);
-  let r;
-  try { r = await fetch(url); }
-  catch { throw new Error("Couldn't look up that place. Check your signal and try again."); }
-  if (!r.ok) throw new Error('The place search is busy. Try again in a minute.');
-  const [hit] = await r.json();
-  if (!hit) throw new Error(`Couldn't find "${text}". Try a full postcode or add the country.`);
-  const parts = hit.display_name.split(', ');
-  const place = { lat: +hit.lat, lon: +hit.lon, name: parts[0], label: `Showing chargers near ${[...new Set([...parts.slice(0, 2), parts.at(-1)])].join(', ')}` };
-  places.set(url, place);
-  return place;
+// The phone's time zone says which country it is in, without needing its location.
+function homeCountry() {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    for (let i = 0; i < 676; i++) {
+      const place = new Intl.Locale(`und-${String.fromCharCode(65 + Math.floor(i / 26), 65 + i % 26)}`);
+      if ((place.getTimeZones?.() || place.timeZones || []).includes(zone)) return place.region.toLowerCase();
+    }
+    return new Intl.Locale(navigator.language).region?.toLowerCase() || '';
+  } catch { return ''; }
+}
+const home = homeCountry();
+
+// Both map services allow one request a second.
+const nextCall = {};
+async function politeFetch(url) {
+  const { host } = new URL(url), wait = (nextCall[host] || 0) - Date.now();
+  nextCall[host] = Math.max(Date.now(), nextCall[host] || 0) + 1100;
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  return fetch(url);
 }
 
-// The route service allows one request a second.
-let nextCall = 0;
+async function searchPlaces(text, country, near) {
+  // near: prefer matches in the same part of the world.
+  const box = near ? `&viewbox=${[near.lon - 6, near.lat + 6, near.lon + 6, near.lat - 6].map(Math.round)}` : '';
+  const only = country ? `&countrycodes=${country}` : '';
+  let r;
+  try { r = await politeFetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=8&q=${encodeURIComponent(text)}${only}${box}`); }
+  catch { throw new Error("Couldn't look up that place. Check your signal and try again."); }
+  if (!r.ok) throw new Error('The place search is busy. Try again in a minute.');
+  const seen = new Set();
+  return (await r.json()).map(hit => {
+    const parts = hit.display_name.split(', '), { country: land, country_code: code, postcode } = hit.address || {};
+    const short = parts.filter(p => p !== land && (p !== postcode || p === parts[0])).slice(0, 3);
+    if (code !== home && land) short.push(land);
+    return { lat: +hit.lat, lon: +hit.lon, name: parts[0], full: short.join(', '), label: `Showing chargers near ${short.join(', ')}` };
+  }).filter(p => !seen.has(p.full) && seen.add(p.full));
+}
+
+// The last search for each box: what was typed, the matches, and the one in use.
+const found = { start: null, dest: null };
+async function lookup(text, role, near) {
+  if (found[role]?.text === text) return found[role].chosen;
+  let options = await searchPlaces(text, home, near), everywhere = !home;
+  if (!options.length && home) { options = await searchPlaces(text, '', near); everywhere = true; }
+  if (!options.length) throw new Error(`Couldn't find "${text}". Check the spelling or try a postcode.`);
+  found[role] = { text, options, chosen: options[0], everywhere };
+  return options[0];
+}
+
+function choose(role, place) {
+  found[role].chosen = place;
+  if (role === 'start') find(async () => place, 'Loading…');
+  else find(async () => here, 'Working out your route…');
+}
+
+function renderChoices() {
+  const groups = [['start', 'place', 'starting point'], ['dest', 'dest', 'destination']]
+    .filter(([role, box]) => found[role] && found[role].text === $(box).value.trim() && !(role === 'start' && here?.live));
+  $('choices').hidden = !groups.length;
+  $('choiceList').replaceChildren(...groups.flatMap(([role, , title]) => {
+    const f = found[role];
+    const buttons = f.options.filter(p => p !== f.chosen).slice(0, 5).map(p => {
+      const b = el('button', { type: 'button', textContent: p.full });
+      b.addEventListener('click', () => choose(role, p));
+      return b;
+    });
+    if (!f.everywhere) {
+      const b = el('button', { type: 'button', className: 'all', textContent: `Search all countries for "${f.text}"` });
+      b.addEventListener('click', async () => {
+        b.disabled = true; b.textContent = 'Searching…';
+        try {
+          const more = await searchPlaces(f.text, '', null);
+          f.options = [f.chosen, ...more.filter(p => p.full !== f.chosen.full)];
+          f.everywhere = true;
+          renderChoices();
+        } catch (e) { b.disabled = false; b.textContent = e.message; }
+      });
+      buttons.push(b);
+    }
+    return [
+      el('p', { textContent: `Using ${f.chosen.full} as your ${title}.${buttons.length ? '' : ' No other matches.'}` }),
+      ...buttons,
+    ];
+  }));
+}
+
 async function router(path) {
-  const wait = nextCall - Date.now();
-  nextCall = Math.max(Date.now(), nextCall) + 1100;
-  if (wait > 0) await new Promise(r => setTimeout(r, wait));
   let body;
-  try {
-    const r = await fetch(`${ROUTER}/${path}`);
-    body = await r.json();
-  } catch { throw new Error("Couldn't reach the route service."); }
+  try { body = await (await politeFetch(`${ROUTER}/${path}`)).json(); }
+  catch { throw new Error("Couldn't reach the route service."); }
   if (body.code === 'NoRoute' || body.code === 'NoSegment') throw new Error("Couldn't find a road route there.");
   if (body.code !== 'Ok') throw new Error('The route service is busy.');
   return body;
@@ -189,7 +251,7 @@ async function router(path) {
 const spot = p => `${p.lon.toFixed(5)},${p.lat.toFixed(5)}`;
 
 async function planTrip(from, text) {
-  const dest = await lookup(text, from);
+  const dest = await lookup(text, 'dest', from);
   const { routes: [route] } = await router(`route/v1/driving/${spot(from)};${spot(dest)}?overview=full&geometries=geojson`);
   const line = route.geometry.coordinates;
   return { dest, line, ...await chargersOn(from, dest, line) };
@@ -214,7 +276,7 @@ $('locate').addEventListener('click', locate);
 $('search').addEventListener('submit', e => {
   e.preventDefault();
   const text = $('place').value.trim();
-  if (text) { $('place').blur(); find(() => lookup(text), 'Looking up that place…'); }
+  if (text) { $('place').blur(); find(() => lookup(text, 'start'), 'Looking up that place…'); }
 });
 $('units').addEventListener('click', () => { units = units === 'mi' ? 'km' : 'mi'; pref.set('units', units); render(); });
 $('trip').addEventListener('submit', e => {
@@ -224,7 +286,7 @@ $('trip').addEventListener('submit', e => {
 });
 $('clearDest').addEventListener('click', () => {
   request++; trip = null; shown = 10;
-  $('dest').value = ''; saveDest();
+  $('dest').value = ''; saveDest(); renderChoices();
   say(here.label); render();
 });
 $('showTesla').addEventListener('change', async () => {
@@ -240,10 +302,16 @@ $('showTesla').addEventListener('change', async () => {
   } catch (e) { if (mine === request) say(e.message); }
 });
 
-function saveDest() { pref.set('dest', JSON.stringify({ text: $('dest').value.trim(), at: Date.now() })); }
+function saveDest() {
+  const text = $('dest').value.trim();
+  pref.set('dest', JSON.stringify({ text, at: Date.now(), place: found.dest?.text === text ? found.dest.chosen : null }));
+}
 try {
   const d = JSON.parse(pref.get('dest'));
-  if (d && Date.now() - d.at < DEST_LIFE) $('dest').value = d.text;
+  if (d && Date.now() - d.at < DEST_LIFE) {
+    $('dest').value = d.text;
+    if (d.place?.full) found.dest = { text: d.text, options: [d.place], chosen: d.place, everywhere: false };
+  }
 } catch { /* nothing saved */ }
 
 // Coming back to the app mid-journey: update from where the car is now.
