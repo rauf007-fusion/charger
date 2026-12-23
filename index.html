@@ -11,14 +11,19 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <header>
   <h1>Nearest Tesla charger open to any car</h1>
   <button id="locate" type="button">Use my location</button>
+  <form id="trip">
+    <label for="dest">Where are you heading? (optional)</label>
+    <div><input id="dest" type="search" autocomplete="off" enterkeyhint="go" placeholder="Destination"><button type="submit">Go</button></div>
+    <button id="clearDest" type="button" hidden>Clear destination</button>
+  </form>
   <form id="search">
-    <label for="place">Or type a postcode or town</label>
+    <label for="place">Or start from a postcode or town</label>
     <div><input id="place" type="search" autocomplete="postal-code" enterkeyhint="search" placeholder="e.g. LS10 1AD"><button type="submit">Search</button></div>
   </form>
   <p id="status" role="status"></p>
@@ -27,7 +32,7 @@
   <section id="nearest" hidden></section>
   <section id="more" hidden>
     <div class="bar">
-      <h2>Next nearest</h2>
+      <h2 id="moreTitle">Next nearest</h2>
       <button id="units" type="button"></button>
     </div>
     <label class="check"><input id="showTesla" type="checkbox"> Also show Tesla-only sites</label>
@@ -47,14 +52,15 @@
   </section>
 </main>
 <footer>
-  <p>Distances are in a straight line, so the drive will be longer. The app can't see whether a stall is free or working.</p>
+  <p>Without a destination, distances are in a straight line, so the drive will be longer. With one, they are by road, and times don't allow for traffic. The app can't see whether a stall is free or working.</p>
   <p>The open-to-all information is kept up by volunteers at <a href="https://supercharge.info">supercharge.info</a>. Confirm a site in the Tesla app before you rely on it.</p>
-  <p>Your location stays on this phone. A place you type is looked up with <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.</p>
+  <p>Your location stays on this phone unless you add a destination. Then your start and destination go to a <a href="https://routing.openstreetmap.de/about.html">route service run by FOSSGIS</a>, which keeps a log. Places you type are looked up with OpenStreetMap.</p>
+  <p>Place and route data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a></p>
   <p id="age"></p>
   <button id="refresh" type="button">Refresh site list</button>
   <p>Not made by or connected to Tesla.</p>
 </footer>
-<script src="core.js"></script>
-<script src="app.js"></script>
+<script src="core.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

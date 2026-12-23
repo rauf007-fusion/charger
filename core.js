@@ -36,6 +36,44 @@ const Core = {
     return sites.map(s => ({ ...s, km: Core.km(lat, lon, s.lat, s.lon) })).sort((a, b) => a.km - b.km);
   },
 
+  // Sites within `reach` km of the route, in the order you meet them. line is [[lon, lat], ...].
+  // A site whose closest point is the very start of the route is behind you, so it is left out
+  // unless it is close enough to be where you are now.
+  alongRoute(sites, line, reach) {
+    const rad = Math.PI / 180, deg = 111.195;
+    let n = -90, s = 90, e = -180, w = 180;
+    for (const [x, y] of line) { n = Math.max(n, y); s = Math.min(s, y); e = Math.max(e, x); w = Math.min(w, x); }
+    const padY = reach / deg, padX = padY / Math.max(0.1, Math.cos(Math.max(Math.abs(n), Math.abs(s)) * rad));
+    const found = [];
+    for (const site of sites) {
+      if (site.lat > n + padY || site.lat < s - padY || site.lon > e + padX || site.lon < w - padX) continue;
+      const kx = deg * Math.cos(site.lat * rad);
+      let off = Infinity, at = 0, along = 0;
+      for (let i = 1; i < line.length; i++) {
+        const ax = (line[i - 1][0] - site.lon) * kx, ay = (line[i - 1][1] - site.lat) * deg;
+        const dx = (line[i][0] - site.lon) * kx - ax, dy = (line[i][1] - site.lat) * deg - ay;
+        const len2 = dx * dx + dy * dy, len = Math.sqrt(len2);
+        const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+        const d = Math.hypot(ax + t * dx, ay + t * dy);
+        if (d < off) { off = d; at = along + t * len; }
+        along += len;
+      }
+      if (off <= reach && (at > 0.05 || off < 0.5)) found.push({ ...site, off, at });
+    }
+    return found.sort((a, b) => a.at - b.at);
+  },
+
+  // Adds real driving distance and extra minutes from a routing table whose first row is the
+  // start and last row is the destination, then keeps sites within the allowed detour.
+  detours(sites, table, maxMinutes) {
+    const end = sites.length + 1, direct = table.durations[0][end];
+    return sites.map((s, i) => {
+      const there = table.durations[0][i + 1], onward = table.durations[i + 1][end];
+      if (there == null || onward == null || direct == null) return null;
+      return { ...s, km: table.distances[0][i + 1] / 1000, extra: Math.max(0, Math.round((there + onward - direct) / 60)) };
+    }).filter(s => s && s.extra <= maxMinutes).sort((a, b) => a.km - b.km);
+  },
+
   distance(km, units) {
     const n = units === 'mi' ? km / 1.609344 : km;
     return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${units === 'mi' ? 'miles' : 'km'}`;

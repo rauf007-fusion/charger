@@ -7,7 +7,13 @@ const pref = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* private browsing */ } },
 };
 let units = pref.get('units') || (/^en-(GB|US)/.test(navigator.language) ? 'mi' : 'km');
-let data = null, loading = null, here = null, shown = 10, request = 0;
+let data = null, loading = null, here = null, trip = null, shown = 10, request = 0;
+
+const ROUTER = 'https://routing.openstreetmap.de/routed-car';
+const REACH_KM = 12;       // how far from the route to look, in a straight line
+const MAX_DETOUR = 15;     // most extra minutes a stop may add
+const MAX_CHECKED = 60;    // sites sent to the route service at once
+const DEST_LIFE = DAY / 2; // forget a destination after half a day
 
 function el(tag, props = {}, ...kids) {
   const e = Object.assign(document.createElement(tag), props);
@@ -61,41 +67,50 @@ const link = (text, href, className = '') => el('a', { textContent: text, href, 
 const facts = s => [s.stalls && `${s.stalls} stalls`, s.kw && `up to ${s.kw} kW`, Core.plug(s.plugs)].filter(Boolean).join(', ');
 const notes = s => [s.note, s.hours && `Hours: ${s.hours}`].filter(Boolean).join('. ');
 
+const stopThenOn = s => `https://www.google.com/maps/dir/?api=1&destination=${trip.dest.lat},${trip.dest.lon}&waypoints=${s.lat},${s.lon}&travelmode=driving`;
+const adds = s => s.extra ? `Adds about ${s.extra} min to your journey` : 'Right on your route';
+
 function render() {
   if (!here || !data) return;
-  const all = Core.nearest(data.sites, here.lat, here.lon);
+  const all = trip ? trip.sites : Core.nearest(data.sites, here.lat, here.lon);
   // Eurotunnel terminal sites are only for people crossing, so list them but never lead with one.
   const first = all.find(s => s.open && !/^only for use/i.test(s.note));
   $('nearest').hidden = $('more').hidden = $('maps').hidden = !first;
+  $('clearDest').hidden = !trip;
   if (!first) return;
 
-  $('nearest').replaceChildren(
+  $('nearest').replaceChildren(...[
+    trip && el('p', { className: 'way', textContent: `Next on the way to ${trip.dest.name}` }),
     el('p', { className: 'dist', textContent: Core.distance(first.km, units) }),
     el('h2', { textContent: first.name }),
     el('p', { textContent: first.address }),
+    trip && el('p', { className: 'facts', textContent: adds(first) }),
     first.brand && el('p', { textContent: `${first.brand} site` }),
     el('p', { className: 'facts', textContent: facts(first) }),
     notes(first) && el('p', { className: 'note', textContent: notes(first) }),
     el('div', { className: 'actions' },
-      link('Directions in Google Maps', directions(first), 'btn main'),
+      trip ? link('Google Maps with this stop', stopThenOn(first), 'btn main')
+        : link('Directions in Google Maps', directions(first), 'btn main'),
       link('Waze', waze(first), 'btn'),
       isApple && link('Apple Maps', apple(first), 'btn'),
       first.tesla && link('Check on Tesla', teslaPage(first), 'btn')),
-  );
+  ].filter(Boolean));
 
   const rest = all.filter(s => s !== first && (s.open || $('showTesla').checked));
   $('list').replaceChildren(...rest.slice(0, shown).map(s => el('li', { className: s.open ? '' : 'closed' },
     el('h3', { textContent: s.name }),
     el('span', { className: 'd', textContent: Core.distance(s.km, units) }),
+    trip && el('p', { className: 'extra', textContent: adds(s) }),
     !s.open && el('p', { className: 'only', textContent: 'Tesla cars only' }),
     el('p', { textContent: [s.brand, facts(s)].filter(Boolean).join(', ') }),
     notes(s) && el('p', { className: 'note', textContent: notes(s) }),
     s.open && el('div', { className: 'links' },
-      link('Google Maps', directions(s)),
+      link('Google Maps', trip ? stopThenOn(s) : directions(s)),
       link('Waze', waze(s)),
       s.tesla && link('Check on Tesla', teslaPage(s))),
   )));
   $('showMore').hidden = rest.length <= shown;
+  $('moreTitle').textContent = trip ? 'Further along' : 'Next nearest';
   $('units').textContent = units === 'mi' ? 'Show km' : 'Show miles';
 }
 
@@ -111,8 +126,17 @@ async function find(getPlace, waiting) {
     say('Loading the charger list…');
     try { await list; } catch { throw new Error("Couldn't load the charger list. Check your signal and try again."); }
     if (mine !== request) return;
-    here = place; shown = 10;
-    say(place.label);
+    const to = $('dest').value.trim();
+    saveDest();
+    let route = null, problem = '';
+    if (to) {
+      say('Working out your route…');
+      try { route = await planTrip(place, to); }
+      catch (e) { problem = `${e.message} These are the nearest in any direction.`; }
+      if (mine !== request) return;
+    }
+    here = place; trip = route; shown = 10;
+    say(problem || (trip ? tripLabel() : place.label));
     render();
   } catch (e) {
     if (mine === request) say(e.message);
@@ -122,21 +146,67 @@ async function find(getPlace, waiting) {
 const position = () => new Promise((ok, fail) => {
   if (!navigator.geolocation) return fail(new Error("This browser can't share your location. Type a postcode or town instead."));
   navigator.geolocation.getCurrentPosition(
-    p => ok({ lat: p.coords.latitude, lon: p.coords.longitude, label: 'Showing chargers near you' }),
+    p => ok({ lat: p.coords.latitude, lon: p.coords.longitude, label: 'Showing chargers near you', live: true, at: Date.now() }),
     e => fail(new Error(e.code === 1
       ? "Location is turned off for this app. Allow it in your phone's settings, or type a postcode or town."
       : "Couldn't find your location. Try again, or type a postcode or town.")),
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
 });
 
-async function lookup(text) {
+const places = new Map();
+// near: prefer matches in the same part of the world, so "Newcastle" means the closer one.
+async function lookup(text, near) {
+  const box = near ? `&viewbox=${[near.lon - 6, near.lat + 6, near.lon + 6, near.lat - 6].map(Math.round)}` : '';
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(text)}${box}`;
+  if (places.has(url)) return places.get(url);
   let r;
-  try { r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(text)}`); }
+  try { r = await fetch(url); }
   catch { throw new Error("Couldn't look up that place. Check your signal and try again."); }
   if (!r.ok) throw new Error('The place search is busy. Try again in a minute.');
   const [hit] = await r.json();
   if (!hit) throw new Error(`Couldn't find "${text}". Try a full postcode or add the country.`);
-  return { lat: +hit.lat, lon: +hit.lon, label: `Showing chargers near ${hit.display_name}` };
+  const parts = hit.display_name.split(', ');
+  const place = { lat: +hit.lat, lon: +hit.lon, name: parts[0], label: `Showing chargers near ${[...new Set([...parts.slice(0, 2), parts.at(-1)])].join(', ')}` };
+  places.set(url, place);
+  return place;
+}
+
+// The route service allows one request a second.
+let nextCall = 0;
+async function router(path) {
+  const wait = nextCall - Date.now();
+  nextCall = Math.max(Date.now(), nextCall) + 1100;
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  let body;
+  try {
+    const r = await fetch(`${ROUTER}/${path}`);
+    body = await r.json();
+  } catch { throw new Error("Couldn't reach the route service."); }
+  if (body.code === 'NoRoute' || body.code === 'NoSegment') throw new Error("Couldn't find a road route there.");
+  if (body.code !== 'Ok') throw new Error('The route service is busy.');
+  return body;
+}
+const spot = p => `${p.lon.toFixed(5)},${p.lat.toFixed(5)}`;
+
+async function planTrip(from, text) {
+  const dest = await lookup(text, from);
+  const { routes: [route] } = await router(`route/v1/driving/${spot(from)};${spot(dest)}?overview=full&geometries=geojson`);
+  const line = route.geometry.coordinates;
+  return { dest, line, ...await chargersOn(from, dest, line) };
+}
+
+async function chargersOn(from, dest, line) {
+  const wanted = data.sites.filter(s => s.open || $('showTesla').checked);
+  const close = Core.alongRoute(wanted, line, REACH_KM);
+  const checked = close.slice(0, MAX_CHECKED);
+  if (!checked.length) return { sites: [], partial: false };
+  const table = await router(`table/v1/driving/${[from, ...checked, dest].map(spot).join(';')}?annotations=duration,distance`);
+  return { sites: Core.detours(checked, table, MAX_DETOUR), partial: close.length > MAX_CHECKED };
+}
+
+function tripLabel() {
+  if (!trip.sites.some(s => s.open)) return `No open chargers within ${MAX_DETOUR} minutes of your route to ${trip.dest.name}. Clear the destination to see the nearest in any direction.`;
+  return `Showing chargers ahead on the way to ${trip.dest.name}${trip.partial ? '. This is the first part of your route, so check again further along' : ''}`;
 }
 
 const locate = () => find(position, 'Finding your location…');
@@ -147,7 +217,39 @@ $('search').addEventListener('submit', e => {
   if (text) { $('place').blur(); find(() => lookup(text), 'Looking up that place…'); }
 });
 $('units').addEventListener('click', () => { units = units === 'mi' ? 'km' : 'mi'; pref.set('units', units); render(); });
-$('showTesla').addEventListener('change', () => { shown = 10; render(); });
+$('trip').addEventListener('submit', e => {
+  e.preventDefault();
+  $('dest').blur();
+  if (here && !here.live) find(async () => here, 'Working out your route…'); else locate();
+});
+$('clearDest').addEventListener('click', () => {
+  request++; trip = null; shown = 10;
+  $('dest').value = ''; saveDest();
+  say(here.label); render();
+});
+$('showTesla').addEventListener('change', async () => {
+  shown = 10;
+  if (!trip) return render();
+  const mine = ++request, current = trip;
+  say('Updating…');
+  try {
+    const found = await chargersOn(here, current.dest, current.line);
+    if (mine !== request) return;
+    trip = { ...current, ...found };
+    say(tripLabel()); render();
+  } catch (e) { if (mine === request) say(e.message); }
+});
+
+function saveDest() { pref.set('dest', JSON.stringify({ text: $('dest').value.trim(), at: Date.now() })); }
+try {
+  const d = JSON.parse(pref.get('dest'));
+  if (d && Date.now() - d.at < DEST_LIFE) $('dest').value = d.text;
+} catch { /* nothing saved */ }
+
+// Coming back to the app mid-journey: update from where the car is now.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && here?.live && Date.now() - here.at > 120000) locate();
+});
 $('showMore').addEventListener('click', () => { shown += 10; render(); });
 $('refresh').addEventListener('click', async () => {
   $('refresh').disabled = true;

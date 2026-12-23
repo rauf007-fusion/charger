@@ -14,9 +14,11 @@ form{margin-top:14px}
 form label{display:block;margin-bottom:6px;color:var(--soft)}
 form div{display:flex;gap:8px}
 input[type=search]{flex:1;font:inherit;min-height:48px;padding:8px 12px;border:2px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+#clearDest{min-height:44px;border:0;padding:8px 0;text-decoration:underline}
 #status{margin:12px 0 0;font-weight:600}
 #status:empty{display:none}
 #nearest{background:var(--sign);color:#fff;padding-top:24px;padding-bottom:28px}
+#nearest .way{font-weight:600;margin:0 0 6px}
 #nearest .dist{font-size:64px;line-height:1;font-weight:800;margin:0}
 #nearest h2{font-size:30px;line-height:1.1;font-weight:800;margin:6px 0 4px}
 #nearest p{margin:4px 0}
@@ -32,6 +34,7 @@ input[type=search]{flex:1;font:inherit;min-height:48px;padding:8px 12px;border:2
 #list{list-style:none;margin:0;padding:0}
 #list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;padding:16px 0;border-top:1px solid var(--line)}
 li h3{font-size:19px;line-height:1.2;margin:0}
+li .extra{color:var(--ink);font-weight:600}
 li .d{font-weight:800;font-size:19px;white-space:nowrap}
 li p{grid-column:1/-1;margin:0;color:var(--soft)}
 li .links{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:0 22px}
