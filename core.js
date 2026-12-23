@@ -109,6 +109,38 @@ const Core = {
     }).filter(s => s && s.extra <= maxMinutes).sort((a, b) => a.km - b.km);
   },
 
+  length(line, from, to) {
+    let km = 0;
+    for (let i = from + 1; i <= to; i++) km += Core.km(line[i - 1][1], line[i - 1][0], line[i][1], line[i][0]);
+    return km;
+  },
+
+  // The part of a route through a stop that leaves the main route, from where they split to where they join
+  // again. Both come from the same road map, so road they share has the same points in the same order.
+  // stop is the stop's place in the via line.
+  detour(via, main, stop) {
+    const shared = new Set();
+    for (let i = 1; i < main.length; i++) shared.add(`${main[i - 1]}|${main[i]}`);
+    let out = stop, back = stop;
+    while (out > 0 && !shared.has(`${via[out - 1]}|${via[out]}`)) out--;
+    while (back < via.length - 1 && !shared.has(`${via[back]}|${via[back + 1]}`)) back++;
+    const [a, b] = [via[out], via[back]];
+    return { path: via.slice(out, back + 1), leaves: out > 0, joins: back < via.length - 1, apart: Core.km(a[1], a[0], b[1], b[0]) };
+  },
+
+  // The junction where the detour leaves the main route: { road: 'M1', exit: '27' }, or null.
+  // steps: [{ at: [lon, lat], road: the road after this turn, exit: its junction number }]
+  junction(steps, [lon, lat]) {
+    const near = steps.map((s, i) => ({ ...s, before: steps[i - 1]?.road || '', km: Core.km(lat, lon, s.at[1], s.at[0]) }))
+      .filter(s => s.before && s.km < (s.exit ? 0.6 : 0.1)).sort((a, b) => !a.exit - !b.exit || a.km - b.km)[0];
+    return near ? { road: near.before, exit: near.exit } : null;
+  },
+
+  time(seconds) {
+    const all = Math.round(seconds / 60), h = Math.floor(all / 60), m = all % 60;
+    return [h && `${h} hr`, (m || !h) && `${m} min`].filter(Boolean).join(' ');
+  },
+
   distance(km, units) {
     const n = units === 'mi' ? km / 1.609344 : km;
     return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${units === 'mi' ? 'miles' : 'km'}`;

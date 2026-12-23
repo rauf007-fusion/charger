@@ -1,6 +1,6 @@
 // Keeps the app itself available offline. app.js looks after the charger list.
 const SHELL = 'charger-shell-v2';
-const FILES = ['./', 'style.css', 'core.js', 'map.js', 'app.js', 'vendor/leaflet.js', 'vendor/leaflet.css', 'manifest.webmanifest', 'icon-192.png'];
+const FILES = ['./', 'style.css', 'core.js', 'traffic.js', 'map.js', 'app.js', 'vendor/leaflet.js', 'vendor/leaflet.css', 'manifest.webmanifest', 'icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys()
   .then(keys => Promise.all(keys.filter(k => k.startsWith('charger-shell-') && k !== SHELL).map(k => caches.delete(k))))

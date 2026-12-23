@@ -11,8 +11,8 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
-<link rel="stylesheet" href="vendor/leaflet.css?v=11">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="vendor/leaflet.css?v=12">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -32,7 +32,7 @@
       <div class="row"><label for="dest">To</label><input id="dest" type="search" autocomplete="off" enterkeyhint="search" placeholder="Anywhere (optional)"></div>
       <button id="go" type="submit">Find chargers</button>
     </form>
-    <div class="state"><p id="status" role="status"></p><button id="edit" type="button" hidden>Change</button></div>
+    <div class="state"><div><p id="status" role="status"></p><p id="eta"></p></div><button id="edit" type="button" hidden>Change</button></div>
     <div id="choices" hidden></div>
   </header>
   <button id="locate" type="button" aria-label="Use my location" title="Use my location"><svg><use href="#i-locate"/></svg></button>
@@ -47,6 +47,13 @@
 <div id="details">
 <main>
   <section id="nearest" class="sign"><p class="lead">Loading the charger list…</p></section>
+  <section id="traffic" hidden>
+    <h2>Traffic on your route</h2>
+    <p id="clear">No delays reported right now.</p>
+    <ul id="jams"></ul>
+    <p id="trafficNote"></p>
+    <button id="addTraffic" type="button">Add live traffic</button>
+  </section>
   <section id="more" hidden>
     <div class="bar">
       <h2 id="moreTitle">Next nearest</h2>
@@ -62,6 +69,28 @@
 </main>
 <footer>
   <p><strong>Check before you rely on a site.</strong> The app can't see whether a stall is free or working. Volunteers at <a href="https://supercharge.info">supercharge.info</a> keep the open-to-all list, so confirm in the Tesla app.</p>
+  <details id="live">
+    <summary>Live traffic: <span id="liveState">Off</span></summary>
+    <div id="keySteps">
+      <p>Live times and incidents come from TomTom. You need your own free TomTom key.</p>
+      <ol class="steps">
+        <li>Create an account at <a href="https://my.tomtom.com/" target="_blank" rel="noopener">my.tomtom.com</a>.</li>
+        <li>Open <a href="https://my.tomtom.com/keys" target="_blank" rel="noopener">API &amp; SDK Keys</a> and copy the key called My first API key.</li>
+        <li>Paste it here.</li>
+      </ol>
+    </div>
+    <form id="keyForm">
+      <label for="key">TomTom key</label>
+      <input id="key" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="submit">Turn on live traffic</button>
+    </form>
+    <div id="keyOn" hidden>
+      <label class="check"><input id="flow" type="checkbox"> Colour slow roads on the map when you zoom in</label>
+      <button id="keyOff" type="button">Turn off and remove the key</button>
+    </div>
+    <p id="keySaid" role="status"></p>
+    <p>The key is saved only on this device. When live traffic is on, your start, destination and the chargers you look at go to TomTom.</p>
+  </details>
   <details id="maps" hidden>
     <summary>Put these pins on your Google Maps</summary>
     <p>Do this once on a computer. The pins don't update themselves, so repeat it now and then.</p>
@@ -75,18 +104,19 @@
   </details>
   <details>
     <summary>Distances, privacy and sources</summary>
-    <p>Without a destination, distances are in a straight line, so the drive will be longer. With one, they are by road, and times don't allow for traffic.</p>
+    <p>Without a destination, distances are in a straight line, so the drive will be longer. With one, they are by road. Times allow for traffic only when live traffic is on. They never include charging time.</p>
     <p>Your exact location stays on this phone unless you add a destination. The map loads pictures of your area from OpenStreetMap, so it can tell roughly where you're looking. If you add a destination, your start and destination go to a <a href="https://routing.openstreetmap.de/about.html">route service run by FOSSGIS</a>, which keeps a log. Places you type are looked up with OpenStreetMap.</p>
-    <p>Map, place and route data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a></p>
+    <p>Live traffic, when it's on, is © TomTom. Map, place and route data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a></p>
     <p>Not made by or connected to Tesla.</p>
   </details>
   <div class="bar"><p id="age"></p><button id="refresh" type="button">Refresh</button></div>
 </footer>
 </div>
 </div>
-<script src="core.js?v=11"></script>
-<script src="vendor/leaflet.js?v=11"></script>
-<script src="map.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="core.js?v=12"></script>
+<script src="vendor/leaflet.js?v=12"></script>
+<script src="traffic.js?v=12"></script>
+<script src="map.js?v=12"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

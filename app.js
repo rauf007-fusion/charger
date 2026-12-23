@@ -28,7 +28,7 @@ function showSheet(open) {
   if (open) $('details').scrollTop = 0;
 }
 function peek(name, meta = '', dist = '') {
-  $('peekName').textContent = name; $('peekMeta').textContent = meta; 
+  $('peekName').textContent = name; $('peekMeta').replaceChildren(...[meta].flat().filter(Boolean).flatMap((x, i) => i ? [' · ', x] : [x])); 
   const [number, unit] = dist.split(' ');
   $('peekDist').replaceChildren(...(dist ? [number, el('small', { textContent: unit })] : []));
 }
@@ -89,7 +89,8 @@ function icon(name) {
 }
 const stopThenOn = s => `https://www.google.com/maps/dir/?api=1&destination=${trip.dest.lat},${trip.dest.lon}&waypoints=${s.lat},${s.lon}&travelmode=driving`;
 const onTrip = s => trip && s.extra !== undefined;
-const adds = s => s.extra ? `Adds ${s.extra} min` : 'On your route';
+const adds = s => s.extra ? `Adds ${Core.time(s.extra * 60)}` : 'On your route';
+const addsText = s => el('span', { className: `adds-${s.id}`, textContent: adds(s) });
 const notes = s => [s.note, s.hours && `Hours: ${s.hours}`].filter(Boolean).join('. ');
 const summary = s => [s.stalls && `${s.stalls} stalls`, s.kw && `${s.kw} kW`, Core.plug(s.plugs)].filter(Boolean).join(' · ');
 const actions = s => el('div', { className: 'actions' },
@@ -99,7 +100,7 @@ const actions = s => el('div', { className: 'actions' },
   s.tesla && link('Tesla page', teslaPage(s)));
 
 function renderSign(s) {
-  peek(s.name, [trip && adds(s), s.stalls && `${s.stalls} stalls`, s.kw && `${s.kw} kW`].filter(Boolean).join(' · '), Core.distance(s.km, units));
+  peek(s.name, [trip && addsText(s), s.stalls && `${s.stalls} stalls`, s.kw && `${s.kw} kW`], Core.distance(s.km, units));
   const [number, unit] = Core.distance(s.km, units).split(' ');
   const fact = (name, text) => text && el('li', {}, icon(name), text);
   $('nearest').replaceChildren(...[
@@ -109,7 +110,8 @@ function renderSign(s) {
       el('p', { className: 'dist' }, number, el('small', { textContent: unit }))),
     el('p', { className: 'addr', textContent: [s.address, s.brand && `${s.brand} site`].filter(Boolean).join('. ') }),
     el('ul', { className: 'facts' },
-      fact('stall', s.stalls && `${s.stalls} stalls`), fact('bolt', s.kw && `${s.kw} kW`), fact('plug', Core.plug(s.plugs)), trip && fact('clock', adds(s))),
+      fact('stall', s.stalls && `${s.stalls} stalls`), fact('bolt', s.kw && `${s.kw} kW`), fact('plug', Core.plug(s.plugs)), trip && fact('clock', addsText(s))),
+    trip && el('div', { className: `way way-${s.id}` }),
     notes(s) && el('p', { className: 'note', textContent: notes(s) }),
     actions(s),
   ].filter(Boolean));
@@ -122,14 +124,54 @@ function renderRow(s, i) {
       el('h3', { textContent: s.name }),
       el('span', { className: 'd', textContent: Core.distance(s.km, units) }),
       s.open
-        ? el('p', { className: 'meta' }, trip && el('strong', { textContent: `${adds(s)} · ` }), summary(s))
+        ? el('p', { className: 'meta' }, trip && el('strong', {}, addsText(s), ' · '), summary(s))
         : el('p', { className: 'meta only', textContent: 'Tesla cars only' })),
     el('div', { className: 'detail' },
       el('p', { textContent: [s.address, s.brand && `${s.brand} site`].filter(Boolean).join('. ') }),
+      trip && s.open && el('div', { className: `way way-${s.id}` }),
       notes(s) && el('p', { className: 'note', textContent: notes(s) }),
       s.open && actions(s)));
-  row.addEventListener('toggle', () => { if (row.open) MapView.focus(s); });
+  row.addEventListener('toggle', () => { if (row.open) { MapView.focus(s); showWay(s); } });
   return el('li', { className: s.open ? '' : 'closed' }, row);
+}
+
+function showWayText(s) {
+  const known = trip.asked?.get(s.id);
+  for (const e of document.querySelectorAll(`.way-${s.id}`)) e.replaceChildren(...(known ? wayParts(known) : []));
+}
+function wayParts({ way, path }) {
+  const see = path.length > 1 && el('button', { type: 'button', className: 'btn see', textContent: 'See the detour on the map' });
+  if (see) see.addEventListener('click', () => MapView.zoomDetour(path));
+  return [way && el('p', { textContent: way }), see].filter(Boolean);
+}
+// Draws the way to a listed site and says which junction to use.
+async function showWay(s) {
+  if (!trip || !s.open) return;
+  const t = trip;
+  try {
+    const { path } = await viaStop(s, t);
+    if (trip !== t) return;
+    showWayText(s);
+    MapView.drawDetour(path);
+  } catch { /* the list still has everything else */ }
+}
+
+function renderTraffic() {
+  $('traffic').hidden = !trip;
+  $('eta').textContent = trip ? `${Core.time(trip.seconds)}${trip.live ? ` in traffic now${trip.delay >= 60 ? `, with ${Core.time(trip.delay)} of delays` : ''}` : ', not counting traffic'}` : '';
+  if (!trip) return;
+  $('trafficNote').textContent = trip.live
+    ? `Live traffic from TomTom at ${new Date(trip.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Search again for the latest.`
+    : trip.note || "These times don't include traffic. Google Maps and Waze show live times when you tap directions.";
+  $('addTraffic').hidden = !!Traffic.key;
+  const kind = { JAM: 'Slow traffic', ROAD_WORK: 'Roadworks', ROAD_CLOSURE: 'Road closed' };
+  const jams = trip.jams || [];
+  $('jams').replaceChildren(...jams.map(j => el('li', {},
+    el('strong', { textContent: [j.road, j.what || kind[j.type] || 'Delay'].filter(Boolean).join(': ') }),
+    el('p', { textContent: [j.delay >= 60 && `${Core.time(j.delay)} delay`, `${Core.about(j.km, units).toLowerCase()} from your start`].filter(Boolean).join(', ') }),
+    j.from && el('p', { textContent: j.to && j.to !== j.from ? `${j.from} to ${j.to}` : j.from }))));
+  $('jams').hidden = !jams.length;
+  $('clear').hidden = !trip.live || !!jams.length;
 }
 
 function render() {
@@ -148,7 +190,17 @@ function render() {
   $('moreTitle').textContent = !first ? 'Nothing open on this route' : trip ? (listed.length ? 'Further along' : 'Nothing else on the way') : 'Next nearest';
   $('units').hidden = !first;
   $('units').textContent = units === 'mi' ? 'Show km' : 'Show miles';
+  renderTraffic();
   MapView.show(first ? [first, ...listed] : []);
+  if (trip && first) {
+    const t = trip;
+    if (MapView.detourFor !== t) { MapView.detourFor = t; MapView.drawDetour([]); showWay(first); } else showWayText(first);
+    liveTimes(t, listed);
+    if (t.jams?.length && !t.explained) {
+      t.explained = true;
+      Traffic.explain(t.jams).then(() => { if (trip === t) renderTraffic(); }, () => {});
+    }
+  }
 }
 
 // Before the first search: the whole country on the map, and how many sites are open.
@@ -165,6 +217,33 @@ function renderOverview() {
     el('p', { className: 'addr', textContent: `${teslaOnly ? `The ones in red (${teslaOnly.toLocaleString()}) are for Tesla cars only. ` : ''}Find the nearest one you can use, or add where you're heading to see what's on the way.` }));
   MapView.overview(list);
 }
+
+// Live traffic is off until the person adds their own TomTom key.
+function renderKey(message = '') {
+  const on = !!Traffic.key;
+  $('liveState').textContent = on ? 'On' : 'Off';
+  $('keyForm').hidden = $('keySteps').hidden = on;
+  $('keyOn').hidden = !on;
+  $('keySaid').textContent = message;
+  MapView.drawTraffic();
+}
+$('keyForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const key = $('key').value.trim(), button = $('keyForm').querySelector('button');
+  if (!key) return;
+  button.disabled = true; $('keySaid').textContent = 'Checking the key…';
+  try {
+    await Traffic.check(key);
+    Traffic.key = key; $('key').value = '';
+    renderKey('Live traffic is on.');
+    if (trip) find(async () => here, 'Checking the traffic…');
+  } catch (err) { $('keySaid').textContent = `${err.message} Check you copied the whole key, then try again.`; }
+  button.disabled = false;
+});
+$('keyOff').addEventListener('click', () => { Traffic.key = ''; renderKey('Live traffic is off, and the key is gone from this device.'); if (trip) find(async () => here, 'Working out your route…'); });
+$('addTraffic').addEventListener('click', () => { $('live').open = true; $('live').scrollIntoView(); });
+$('flow').checked = pref.get('flow') !== 'off';
+$('flow').addEventListener('change', () => { pref.set('flow', $('flow').checked ? 'on' : 'off'); MapView.drawTraffic(); });
 
 const compact = on => {
   $('card').classList.toggle('compact', on);
@@ -224,11 +303,11 @@ function homeCountry() {
 }
 const home = homeCountry();
 
-// Both map services allow one request a second.
-const nextCall = {};
+// The free place and route services allow one request a second.
+const nextCall = {}, GAP = { 'api.tomtom.com': 250 }; // TomTom allows five a second
 async function politeFetch(url) {
   const { host } = new URL(url), wait = (nextCall[host] || 0) - Date.now();
-  nextCall[host] = Math.max(Date.now(), nextCall[host] || 0) + 1100;
+  nextCall[host] = Math.max(Date.now(), nextCall[host] || 0) + (GAP[host] || 1100);
   if (wait > 0) await new Promise(r => setTimeout(r, wait));
   return fetch(url);
 }
@@ -307,9 +386,58 @@ const spot = p => `${p.lon.toFixed(5)},${p.lat.toFixed(5)}`;
 
 async function planTrip(from, text) {
   const dest = await lookup(text, 'dest', from);
-  const { routes: [route] } = await router(`route/v1/driving/${spot(from)};${spot(dest)}?overview=full&geometries=geojson`);
-  const line = route.geometry.coordinates;
-  return { from, dest, line, ...await chargersOn(from, dest, line) };
+  let route = null, note = '';
+  if (Traffic.key) {
+    try { route = await Traffic.route([from, dest], true); }
+    catch (e) { note = `${e.message} Times don't include traffic.`; }
+  }
+  route ??= await plainRoute([from, dest]);
+  return { from, dest, note, ...route, ...await chargersOn(from, dest, route.line) };
+}
+
+// A route that takes no account of traffic, in the same form as Traffic.route gives.
+async function plainRoute(points) {
+  const { routes: [route], waypoints } = await router(`route/v1/driving/${points.map(spot).join(';')}?overview=full&geometries=geojson&steps=true`);
+  const line = route.geometry.coordinates, [lon, lat] = waypoints[1].location;
+  return {
+    seconds: route.duration, line, stop: line.findIndex(p => p[0] === lon && p[1] === lat),
+    steps: route.legs.flatMap(l => l.steps).map(s => ({ at: s.maneuver.location, road: (s.ref || '').split(';')[0], exit: s.exits || '' })),
+  };
+}
+
+// The trip through one site: the time it adds and the way off the route and back. Kept, so each is asked for once.
+async function viaStop(s, t) {
+  t.asked ??= new Map();
+  if (!t.asked.has(s.id)) {
+    const points = [t.from, s, t.dest], via = await (t.live ? Traffic.route(points, true) : plainRoute(points));
+    const extra = Math.max(0, Math.round((via.seconds - t.seconds) / 60));
+    const d = via.stop > 0 ? Core.detour(via.line, t.line, via.stop) : { path: [], leaves: false };
+    const j = d.leaves && Core.junction(via.steps, d.path[0]);
+    let way = '';
+    if (j) {
+      const number = j.exit && (/^(United Kingdom|Ireland)$/.test(s.country) ? `J${j.exit}` : `exit ${j.exit}`);
+      way = `Leave the ${j.road}${number ? ` at ${number}` : ''}`;
+      if (d.joins) way += d.apart < 2.5 ? ', then get back on at the same junction' : `, then rejoin your route ${Core.about(d.apart, units).toLowerCase()} further on`;
+    }
+    t.asked.set(s.id, { extra, way, path: d.path });
+    if (onTrip(s)) { s.extra = extra; showAdds(s); }
+  }
+  return t.asked.get(s.id);
+}
+const showAdds = s => { for (const e of document.querySelectorAll(`.adds-${s.id}`)) e.textContent = adds(s); };
+
+// With live traffic on, replace the listed sites' extra minutes with ones that allow for it.
+async function liveTimes(t, sites) {
+  for (const s of sites) {
+    if (!t.live || !s.open || s.timed || t.asked?.has(s.id)) continue;
+    if (trip !== t) return;
+    s.timed = true;
+    try {
+      const { seconds } = await Traffic.route([t.from, s, t.dest], false);
+      s.extra = Math.max(0, Math.round((seconds - t.seconds) / 60));
+      showAdds(s);
+    } catch { s.timed = false; return; }
+  }
 }
 
 async function chargersOn(from, dest, line) {
@@ -319,18 +447,6 @@ async function chargersOn(from, dest, line) {
   if (!checked.length) return { sites: [], partial: false };
   const table = await router(`table/v1/driving/${[from, ...checked, dest].map(spot).join(';')}?annotations=duration,distance`);
   return { sites: Core.detours(checked, table, MAX_DETOUR), partial: close.length > MAX_CHECKED };
-}
-
-// Driving time added by a site that isn't on the trip's own list. Kept, so each is asked for once.
-async function extraTime(s, t) {
-  t.asked ??= new Map();
-  if (!t.asked.has(s.id)) {
-    const table = await router(`table/v1/driving/${[t.from, s, t.dest].map(spot).join(';')}?annotations=duration,distance`);
-    const [d] = Core.detours([s], table, Infinity);
-    const h = d && Math.floor(d.extra / 60), m = d && d.extra % 60;
-    t.asked.set(s.id, !d ? 'No road route found' : !d.extra ? 'Adds no extra time' : `Adds about ${[h && `${h} hr`, m && `${m} min`].filter(Boolean).join(' ')}`);
-  }
-  return t.asked.get(s.id);
 }
 
 function tripLabel() {
@@ -409,5 +525,6 @@ $('export').addEventListener('click', () => {
 
 // Start straight away for people who have already allowed location.
 navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted' && !request) locate(); }).catch(() => {});
+renderKey();
 load().then(renderOverview, () => { if (here) return; peek("Couldn't load the charger list", 'Check your signal, then search again.'); $('nearest').replaceChildren(el('p', { className: 'lead', textContent: "Couldn't load the charger list. Check your signal, then search again." })); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -34,6 +34,8 @@ h1{font-size:21px;line-height:1.15;font-weight:800;margin:0;text-wrap:balance}
 .state{display:flex;align-items:center;gap:12px;justify-content:space-between}
 .state:not(:has(#status:not(:empty))){display:none}
 #status{font-weight:600;line-height:1.3}
+#eta{color:var(--soft);line-height:1.3}
+#eta:empty,.way:empty{display:none}
 #edit{min-height:44px;padding:8px 14px}
 .compact{padding:8px 8px 8px 14px!important}
 .compact h1,.compact #journey,.compact #choices{display:none}
@@ -81,6 +83,21 @@ h1{font-size:21px;line-height:1.15;font-weight:800;margin:0;text-wrap:balance}
 .actions .main{flex-basis:100%}
 .sign .btn:not(.main){background:none;border-color:#fff;color:#fff}
 .big{font-size:64px;line-height:.95;font-weight:800}
+
+/* traffic */
+#traffic{padding:22px var(--gutter) 0;display:grid;gap:8px;justify-items:start}
+#jams{list-style:none;margin:0;padding:0;width:100%}
+#jams li{padding:10px 0 10px 14px;border-left:6px solid #ff7a00;margin-bottom:8px;line-height:1.35}
+#jams li p,#trafficNote{color:var(--soft);line-height:1.35}
+.way{color:var(--ink);line-height:1.35}
+.sign .way{color:#fff;margin-top:14px;font-weight:600}
+.btn.see{width:100%;margin-top:8px;font-size:16px;min-height:44px;padding:8px 6px}
+#keyForm{display:grid;gap:8px}#keyForm label{font-weight:600;color:var(--ink)}
+#keyForm input{font:inherit;min-height:48px;padding:6px 12px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+#keyOn{display:grid;gap:12px}
+.check{display:flex;gap:10px;align-items:center;min-height:44px;color:var(--ink)}
+.check input{width:22px;height:22px;flex:none;accent-color:var(--sign)}
+#live summary{justify-content:flex-start;gap:6px}#live summary::after{margin-left:auto}
 
 /* list */
 #more{padding:22px var(--gutter) 8px}

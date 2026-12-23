@@ -3,7 +3,7 @@
 const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const OPEN = '#0a4a9c', TESLA_ONLY = '#cc2200';
 const MapView = {
-  map: null, dots: null, pins: null, dotsFor: 0, fittedFor: null, markers: new Map(),
+  map: null, dots: null, pins: null, detour: null, detourFor: null, flow: null, dotsFor: 0, fittedFor: null, markers: new Map(),
 
   ready() {
     if (!window.L) return false;
@@ -18,6 +18,8 @@ const MapView = {
     this.canvas = L.canvas({ tolerance: 8 });
     this.dots = L.layerGroup().addTo(map);
     this.pins = L.featureGroup().addTo(map);
+    this.detour = L.featureGroup().addTo(map);
+    map.createPane('traffic').style.zIndex = 250; // above the map's own tiles, below everything else
     this.map = map;
     map.on('click', () => showSheet(false));
     map.on('zoomend', () => {
@@ -43,35 +45,63 @@ const MapView = {
     this.map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [30, this.top() + 48], paddingBottomRight: [30, this.bottom(true) + 64], maxZoom, animate: false });
   },
 
-  popup(site) {
+  popup(site, layer) {
     const s = trip?.sites.find(x => x.id === site.id) || site; // a dot under a pin shows the pin's details
     const away = here && (!trip || onTrip(s) ? Core.distance : Core.about)(s.km ?? Core.km(here.lat, here.lon, s.lat, s.lon), units);
     return el('div', { className: 'pop' },
       el('strong', { textContent: s.name }),
-      ...(trip ? this.offRoute(s) : []),
+      ...(trip ? this.offRoute(s, layer) : []),
       here && !(trip && !onTrip(s) && Core.offRoute(s, trip.line).tip === 'start') && el('p', { textContent: trip ? `${away} from your start` : away }),
       !s.open && el('p', { className: 'only', textContent: 'Tesla cars only' }),
       el('p', { textContent: summary(s) }),
       notes(s) && el('p', { textContent: notes(s) }),
       s.open && actions(s));
   },
-  // How far the site is off the route, and the driving time it adds.
-  offRoute(s) {
-    const { off, tip } = Core.offRoute(s, trip.line);
-    const from = { start: 'from your start', end: `from ${trip.dest.name}` }[tip] || 'off your route';
-    const time = el('p');
-    if (onTrip(s)) time.textContent = s.extra ? `Adds ${s.extra} min` : 'Adds no extra time';
-    else if (s.open && off <= ASK_WITHIN) {
-      time.textContent = 'Checking the extra time…';
-      const current = trip;
-      const ask = again => setTimeout(async () => {
-        if (!time.isConnected) return; // already closed
-        try { time.textContent = await extraTime(s, current); }
-        catch { if (again) ask(false); else time.textContent = "Extra time not available just now"; }
-      }, again ? 250 : 2000);
-      ask(true); // the free route service is sometimes too busy, so try twice
+  // How far the site is off the route, the time it adds and the way there and back.
+  offRoute(s, layer) {
+    const { off, tip } = Core.offRoute(s, trip.line), t = trip;
+    const from = { start: 'from your start', end: `from ${t.dest.name}` }[tip] || 'off your route';
+    const line = (textContent, className = '') => el('p', { textContent, className });
+    const distance = line(`${Core.about(off, units)} ${from}`, 'off');
+    if (!s.open || (!onTrip(s) && off > ASK_WITHIN)) return [distance];
+    const known = t.asked?.get(s.id);
+    if (known) {
+      this.drawDetour(known.path);
+      return [distance, line(known.extra ? `Adds about ${Core.time(known.extra * 60)}${t.live ? ' in traffic now' : ''}` : 'Adds no extra time'),
+        ...wayParts(known)];
     }
-    return [el('p', { className: 'off', textContent: `${Core.about(off, units)} ${from}` }), time.textContent && time];
+    const time = line(this.failed === s.id ? (onTrip(s) ? adds(s) : 'Extra time not available just now') : `${onTrip(s) ? `${adds(s)}. ` : ''}Checking the way there…`);
+    if (this.failed === s.id) { this.failed = null; return [distance, time]; }
+    const ask = again => setTimeout(async () => {
+      const open = () => trip === t && layer.isPopupOpen();
+      if (!open()) return;
+      try { await viaStop(s, t); }
+      catch { if (again) return ask(false); this.failed = s.id; }
+      if (open()) layer.getPopup().update();
+    }, again ? 250 : 2000);
+    ask(true); // the free route service is sometimes too busy, so try twice
+    return [distance, time];
+  },
+  // The way off the route, to the site and back on.
+  drawDetour(path) {
+    if (!this.ready()) return;
+    this.detour.clearLayers();
+    if (path.length < 2) return;
+    const line = path.map(([x, y]) => [y, x]);
+    L.polyline(line, { color: '#10202f', weight: 9, interactive: false }).addTo(this.detour);
+    L.polyline(line, { color: '#ffd400', weight: 5, interactive: false }).addTo(this.detour);
+  },
+  zoomDetour(path) {
+    this.map.closePopup();
+    showSheet(false);
+    this.drawDetour(path);
+    this.fit(path.map(([x, y]) => [y, x]), 16);
+  },
+  // Colours slow roads, for people who have turned live traffic on.
+  drawTraffic() {
+    if (!this.ready()) return;
+    this.flow?.remove();
+    this.flow = Traffic.key && $('flow').checked ? Traffic.tiles().addTo(this.map) : null;
   },
   // The room left for a card is worked out as it opens, because the journey card changes size.
   bindPopup(layer, s) {
@@ -82,7 +112,7 @@ const MapView = {
         minWidth: width, maxWidth: width, maxHeight: Math.max(150, size.y - top - bottom - 22),
         autoPanPaddingTopLeft: [10, top], autoPanPaddingBottomRight: [10, bottom],
       });
-      return this.popup(s);
+      return this.popup(s, layer);
     });
   },
 
@@ -127,10 +157,12 @@ const MapView = {
     if (!this.ready()) return;
     this.pins.clearLayers();
     this.markers.clear();
+    if (!trip) this.detour.clearLayers();
     const line = trip ? trip.line.map(([x, y]) => [y, x]) : [];
     if (trip) {
       L.polyline(line, { color: '#fff', weight: 9, opacity: 0.9, interactive: false }).addTo(this.pins);
       L.polyline(line, { color: '#e0218a', weight: 5, interactive: false }).addTo(this.pins);
+      for (const j of trip.jams || []) L.polyline(j.path.map(([x, y]) => [y, x]), { color: j.type === 'ROAD_CLOSURE' ? '#10202f' : '#ff7a00', weight: 5, interactive: false }).addTo(this.pins);
     }
     const icon = (className, text, size, anchor) => L.divIcon({ className, html: el('span', { textContent: text }), iconSize: size, iconAnchor: anchor, popupAnchor: [0, -anchor[1] + 4] });
     listed.forEach((s, i) => {
