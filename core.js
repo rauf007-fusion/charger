@@ -3,11 +3,30 @@ const Core = {
   // Statuses where drivers can charge today. EXPANDING sites stay open while stalls are added.
   usable: s => s.status === 'OPEN' || s.status === 'EXPANDING',
 
+  // Mistakes in supercharge.info's records, found on 2026-12-23 by comparing every UK site with Tesla's
+  // own list and OpenStreetMap. was = the wrong value; once supercharge.info changes it, the fix stops applying.
+  fixes: {
+    8177: { was: [51.410728, -0.307222], gps: [51.413032, -0.306322], address: 'Steadfast Road, Kingston upon Thames, KT2 5FF' },
+    8703: { was: [52.687759, -2.01457], gps: [52.686684, -2.015635] },
+    2649: { was: [51.43952, -0.96816], gps: [51.438594, -0.968795] },
+    8673: { wasZip: 'CH44 2HE', address: 'Poplars Garden Centre, Harlington Road, Toddington' },
+    7434: { wasZip: 'BS34 5QU', address: 'Eastgate Retail Park, Eastgate Road, Bristol, BS5 6XX' },
+  },
+  fix(site, s) {
+    const f = Core.fixes[s.id];
+    if (!f) return site;
+    const same = f.was ? s.gps.latitude === f.was[0] && s.gps.longitude === f.was[1] : s.address?.zip === f.wasZip;
+    if (!same) return site;
+    if (f.gps) [site.lat, site.lon] = f.gps;
+    if (f.address) site.address = f.address;
+    return site;
+  },
+
   // Keep only the fields the app shows, so the saved copy is small.
   trim(sites) {
     return sites.filter(s => Core.usable(s) && Number.isFinite(s.gps?.latitude) && Number.isFinite(s.gps?.longitude)).map(s => {
       const a = s.address || {};
-      return {
+      return Core.fix({
         id: s.id, tesla: s.locationId || '', ...Core.splitName(s.name || ''),
         open: s.otherEVs === true, stalls: s.stallCount || 0, kw: s.powerKilowatt || 0,
         lat: s.gps.latitude, lon: s.gps.longitude,
@@ -15,7 +34,7 @@ const Core = {
         address: [a.street, a.city, a.zip].filter(Boolean).join(', '),
         plugs: Object.keys(s.plugs || {}),
         note: /network branded/.test(s.accessNotes) ? '' : s.accessNotes || '', hours: s.hours || '',
-      };
+      }, s);
     });
   },
 
