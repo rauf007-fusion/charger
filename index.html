@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Open charger finder</title>
+<meta name="description" content="Finds the nearest Tesla Superchargers that any electric car can use.">
+<meta name="theme-color" content="#0a4a9c">
+<meta name="apple-mobile-web-app-title" content="Open Chargers">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Nearest Tesla charger open to any car</h1>
+  <button id="locate" type="button">Use my location</button>
+  <form id="search">
+    <label for="place">Or type a postcode or town</label>
+    <div><input id="place" type="search" autocomplete="postal-code" enterkeyhint="search" placeholder="e.g. LS10 1AD"><button type="submit">Search</button></div>
+  </form>
+  <p id="status" role="status"></p>
+</header>
+<main>
+  <section id="nearest" hidden></section>
+  <section id="more" hidden>
+    <div class="bar">
+      <h2>Next nearest</h2>
+      <button id="units" type="button"></button>
+    </div>
+    <label class="check"><input id="showTesla" type="checkbox"> Also show Tesla-only sites</label>
+    <ol id="list"></ol>
+    <button id="showMore" type="button">Show more</button>
+  </section>
+  <section id="maps" hidden>
+    <h2>Put them on your Google Maps</h2>
+    <p>Do this once on a computer. The pins don't update themselves, so repeat it now and then.</p>
+    <ol class="steps">
+      <li>Search for your area above, then save the file.</li>
+      <li>Open <a href="https://www.google.com/mymaps">Google My Maps</a>, create a map, choose Import and pick the file.</li>
+      <li>Open that map in Google Maps on your phone, signed in to the same Google account.</li>
+    </ol>
+    <button id="export" type="button">Save file for Google Maps</button>
+    <p id="exported" role="status"></p>
+  </section>
+</main>
+<footer>
+  <p>Distances are in a straight line, so the drive will be longer. The app can't see whether a stall is free or working.</p>
+  <p>The open-to-all information is kept up by volunteers at <a href="https://supercharge.info">supercharge.info</a>. Confirm a site in the Tesla app before you rely on it.</p>
+  <p>Your location stays on this phone. A place you type is looked up with <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.</p>
+  <p id="age"></p>
+  <button id="refresh" type="button">Refresh site list</button>
+  <p>Not made by or connected to Tesla.</p>
+</footer>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
