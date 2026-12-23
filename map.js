@@ -37,16 +37,46 @@ const MapView = {
     this.map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [30, this.top() + 48], paddingBottomRight: [30, 60], maxZoom, animate: false });
   },
 
-  popup(s) {
+  popup(site) {
+    const s = trip?.sites.find(x => x.id === site.id) || site; // a dot under a pin shows the pin's details
+    const away = here && (!trip || onTrip(s) ? Core.distance : Core.about)(s.km ?? Core.km(here.lat, here.lon, s.lat, s.lon), units);
     return el('div', { className: 'pop' },
       el('strong', { textContent: s.name }),
-      here && el('p', { textContent: Core.distance(s.km ?? Core.km(here.lat, here.lon, s.lat, s.lon), units) + (trip && !onTrip(s) ? ' in a straight line' : '') + (onTrip(s) ? `. ${adds(s)}` : '') }),
+      ...(trip ? this.offRoute(s) : []),
+      here && !(trip && !onTrip(s) && Core.offRoute(s, trip.line).tip === 'start') && el('p', { textContent: trip ? `${away} from your start` : away }),
       !s.open && el('p', { className: 'only', textContent: 'Tesla cars only' }),
       el('p', { textContent: summary(s) }),
       notes(s) && el('p', { textContent: notes(s) }),
       s.open && actions(s));
   },
-  popupOptions() { return { maxWidth: 250, minWidth: 210, autoPanPaddingTopLeft: [10, this.top() + 10], autoPanPaddingBottomRight: [10, 30] }; },
+  // How far the site is off the route, and the driving time it adds.
+  offRoute(s) {
+    const { off, tip } = Core.offRoute(s, trip.line);
+    const from = { start: 'from your start', end: `from ${trip.dest.name}` }[tip] || 'off your route';
+    const time = el('p');
+    if (onTrip(s)) time.textContent = s.extra ? `Adds ${s.extra} min` : 'Adds no extra time';
+    else if (s.open && off <= ASK_WITHIN) {
+      time.textContent = 'Checking the extra time…';
+      const current = trip;
+      setTimeout(async () => {
+        if (!time.isConnected) return; // already closed
+        try { time.textContent = await extraTime(s, current); }
+        catch { time.textContent = "Couldn't check the extra time"; }
+      }, 250);
+    }
+    return [el('p', { className: 'off', textContent: `${Core.about(off, units)} ${from}` }), time.textContent && time];
+  },
+  // The room left for a card is worked out as it opens, because the journey card changes size.
+  bindPopup(layer, s) {
+    return layer.bindPopup(() => {
+      const top = this.top() + 10, bottom = 40, size = this.map.getSize(), width = Math.min(290, size.x - 54);
+      Object.assign(layer.getPopup().options, {
+        minWidth: width, maxWidth: width, maxHeight: Math.max(150, size.y - top - bottom - 22),
+        autoPanPaddingTopLeft: [10, top], autoPanPaddingBottomRight: [10, bottom],
+      });
+      return this.popup(s);
+    });
+  },
 
   dotSize() { const z = this.map.getZoom(); return z < 5 ? 2.5 : z < 7 ? 3.5 : 5; },
 
@@ -57,8 +87,8 @@ const MapView = {
     this.dots.clearLayers();
     this.dotNow = this.dotSize();
     for (const s of [...data.sites].sort((a, b) => a.open - b.open)) {
-      L.circleMarker([s.lat, s.lon], { renderer: this.canvas, radius: this.dotNow, weight: 1, color: '#fff', fillColor: s.open ? OPEN : TESLA_ONLY, fillOpacity: 1 })
-        .bindPopup(() => this.popup(s), this.popupOptions()).addTo(this.dots);
+      this.bindPopup(L.circleMarker([s.lat, s.lon], { renderer: this.canvas, radius: this.dotNow, weight: 1, color: '#fff', fillColor: s.open ? OPEN : TESLA_ONLY, fillOpacity: 1 }), s)
+        .addTo(this.dots);
     }
   },
 
@@ -94,10 +124,10 @@ const MapView = {
     const icon = (className, text, size, anchor) => L.divIcon({ className, html: el('span', { textContent: text }), iconSize: size, iconAnchor: anchor, popupAnchor: [0, -anchor[1] + 4] });
     listed.forEach((s, i) => {
       const [w, h] = i ? [32, 39] : [42, 51];
-      const marker = L.marker([s.lat, s.lon], {
+      const marker = this.bindPopup(L.marker([s.lat, s.lon], {
         icon: icon(`pin${i ? '' : ' first'}${s.open ? '' : ' closed'}`, `${i + 1}`, [w, h], [w / 2, h]),
         title: `${i + 1}. ${s.name}`, zIndexOffset: 1000 - i * 10,
-      }).bindPopup(() => this.popup(s), this.popupOptions()).addTo(this.pins);
+      }), s).addTo(this.pins);
       this.markers.set(s.id, marker);
     });
     const mark = (p, className, title) => L.marker([p.lat, p.lon], { icon: icon(className, '', [22, 22], [11, 11]), title, zIndexOffset: -1000, interactive: false }).addTo(this.pins);

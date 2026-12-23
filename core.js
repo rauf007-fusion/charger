@@ -45,7 +45,24 @@ const Core = {
     return sites.map(s => ({ ...s, km: Core.km(lat, lon, s.lat, s.lon) })).sort((a, b) => a.km - b.km);
   },
 
-  // Sites within `reach` km of the route, in the order you meet them. line is [[lon, lat], ...].
+  // How far a site is from the nearest point of the route in km (off), how far along the route that
+  // point is (at), and whether it is the route's own start or end. line is [[lon, lat], ...].
+  offRoute(site, line) {
+    const deg = 111.195, kx = deg * Math.cos(site.lat * Math.PI / 180);
+    let off = Infinity, at = 0, along = 0;
+    for (let i = 1; i < line.length; i++) {
+      const ax = (line[i - 1][0] - site.lon) * kx, ay = (line[i - 1][1] - site.lat) * deg;
+      const dx = (line[i][0] - site.lon) * kx - ax, dy = (line[i][1] - site.lat) * deg - ay;
+      const len2 = dx * dx + dy * dy, len = Math.sqrt(len2);
+      const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+      const d = Math.hypot(ax + t * dx, ay + t * dy);
+      if (d < off) { off = d; at = along + t * len; }
+      along += len;
+    }
+    return { off, at, tip: at <= 0.05 ? 'start' : at >= along - 0.05 ? 'end' : '' };
+  },
+
+  // Sites within `reach` km of the route, in the order you meet them.
   // A site whose closest point is the very start of the route is behind you, so it is left out
   // unless it is close enough to be where you are now.
   alongRoute(sites, line, reach) {
@@ -56,18 +73,8 @@ const Core = {
     const found = [];
     for (const site of sites) {
       if (site.lat > n + padY || site.lat < s - padY || site.lon > e + padX || site.lon < w - padX) continue;
-      const kx = deg * Math.cos(site.lat * rad);
-      let off = Infinity, at = 0, along = 0;
-      for (let i = 1; i < line.length; i++) {
-        const ax = (line[i - 1][0] - site.lon) * kx, ay = (line[i - 1][1] - site.lat) * deg;
-        const dx = (line[i][0] - site.lon) * kx - ax, dy = (line[i][1] - site.lat) * deg - ay;
-        const len2 = dx * dx + dy * dy, len = Math.sqrt(len2);
-        const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
-        const d = Math.hypot(ax + t * dx, ay + t * dy);
-        if (d < off) { off = d; at = along + t * len; }
-        along += len;
-      }
-      if (off <= reach && (at > 0.05 || off < 0.5)) found.push({ ...site, off, at });
+      const { off, at, tip } = Core.offRoute(site, line);
+      if (off <= reach && (tip !== 'start' || off < 0.5)) found.push({ ...site, at });
     }
     return found.sort((a, b) => a.at - b.at);
   },
@@ -86,6 +93,12 @@ const Core = {
   distance(km, units) {
     const n = units === 'mi' ? km / 1.609344 : km;
     return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${units === 'mi' ? 'miles' : 'km'}`;
+  },
+
+  // For rough distances: whole numbers only.
+  about(km, units) {
+    const n = Math.round(units === 'mi' ? km / 1.609344 : km), [one, many] = units === 'mi' ? ['mile', 'miles'] : ['km', 'km'];
+    return n < 1 ? `Less than a ${units === 'mi' ? 'mile' : 'kilometre'}` : `About ${n} ${n === 1 ? one : many}`;
   },
 
   plug(plugs) {

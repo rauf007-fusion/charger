@@ -13,6 +13,7 @@ const ROUTER = 'https://routing.openstreetmap.de/routed-car';
 const REACH_KM = 12;       // how far from the route to look, in a straight line
 const MAX_DETOUR = 15;     // most extra minutes a stop may add
 const MAX_CHECKED = 60;    // sites sent to the route service at once
+const ASK_WITHIN = 50;     // look up the extra time for other sites up to this many km away
 const DEST_LIFE = DAY / 2; // forget a destination after half a day
 
 function el(tag, props = {}, ...kids) {
@@ -294,7 +295,7 @@ async function planTrip(from, text) {
   const dest = await lookup(text, 'dest', from);
   const { routes: [route] } = await router(`route/v1/driving/${spot(from)};${spot(dest)}?overview=full&geometries=geojson`);
   const line = route.geometry.coordinates;
-  return { dest, line, ...await chargersOn(from, dest, line) };
+  return { from, dest, line, ...await chargersOn(from, dest, line) };
 }
 
 async function chargersOn(from, dest, line) {
@@ -304,6 +305,18 @@ async function chargersOn(from, dest, line) {
   if (!checked.length) return { sites: [], partial: false };
   const table = await router(`table/v1/driving/${[from, ...checked, dest].map(spot).join(';')}?annotations=duration,distance`);
   return { sites: Core.detours(checked, table, MAX_DETOUR), partial: close.length > MAX_CHECKED };
+}
+
+// Driving time added by a site that isn't on the trip's own list. Kept, so each is asked for once.
+async function extraTime(s, t) {
+  t.asked ??= new Map();
+  if (!t.asked.has(s.id)) {
+    const table = await router(`table/v1/driving/${[t.from, s, t.dest].map(spot).join(';')}?annotations=duration,distance`);
+    const [d] = Core.detours([s], table, Infinity);
+    const h = d && Math.floor(d.extra / 60), m = d && d.extra % 60;
+    t.asked.set(s.id, !d ? 'No road route found' : !d.extra ? 'Adds no extra time' : `Adds about ${[h && `${h} hr`, m && `${m} min`].filter(Boolean).join(' ')}`);
+  }
+  return t.asked.get(s.id);
 }
 
 function tripLabel() {

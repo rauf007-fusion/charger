@@ -126,9 +126,11 @@ footer .bar{margin-top:10px}
 .leaflet-popup-content{font:16px/1.35 Overpass,Arial,sans-serif;margin:14px 16px}
 .leaflet-popup-content p{margin:3px 0}
 .pop>strong{display:block;font-size:19px;line-height:1.2;padding-right:24px}
-.leaflet-container .pop .btn{color:var(--link);font-size:16px;min-height:44px;padding:8px 10px}
+.leaflet-container .pop .btn{color:var(--link);font-size:16px;min-height:44px;padding:8px 6px}
 .leaflet-container .pop .btn.main{color:var(--night)}
+.pop .off{font-weight:600}
 .pop .actions{margin-top:10px;gap:8px}
+@media(max-width:899px){.stage:has(.leaflet-popup) :is(.key,#locate){visibility:hidden}}
 @media(prefers-color-scheme:dark){.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.9)}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 
