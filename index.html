@@ -11,8 +11,8 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
-<link rel="stylesheet" href="vendor/leaflet.css?v=13">
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="vendor/leaflet.css?v=14">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -109,17 +109,19 @@
     <p>Without a destination, distances are in a straight line, so the drive will be longer. With one, they are by road. Times allow for traffic only when live traffic is on. They never include charging time.</p>
     <p>Your exact location stays on this phone unless you add a destination. The map loads pictures of your area from OpenStreetMap, so it can tell roughly where you're looking. If you add a destination, your start and destination go to a <a href="https://routing.openstreetmap.de/about.html">route service run by FOSSGIS</a>, which keeps a log. Places you type are looked up with OpenStreetMap.</p>
     <p>Live traffic, when it's on, is © TomTom. Map, place and route data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a></p>
+    <p>Tesla has no public price feed. Prices come from <a href="https://github.com/Niek/tesla-superchargers">a volunteer's list</a> of what the Tesla app showed on the date given, for European sites open to any car. "Tesla or member" is for Tesla cars, and for other cars with Tesla's paid charging membership. Prices can differ at weekends and holidays, and idle or congestion fees are extra.</p>
     <p>Not made by or connected to Tesla.</p>
   </details>
   <div class="bar"><p id="age"></p><button id="refresh" type="button">Refresh</button></div>
 </footer>
 </div>
 </div>
-<script src="core.js?v=13"></script>
-<script src="checked.js?v=13"></script>
-<script src="vendor/leaflet.js?v=13"></script>
-<script src="traffic.js?v=13"></script>
-<script src="map.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="core.js?v=14"></script>
+<script src="checked.js?v=14"></script>
+<script src="prices.js?v=14"></script>
+<script src="vendor/leaflet.js?v=14"></script>
+<script src="traffic.js?v=14"></script>
+<script src="map.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

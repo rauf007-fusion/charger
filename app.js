@@ -65,9 +65,15 @@ function load(force = false) {
       catch (e) { if (!data || force) throw e; }
     }
     showAge();
+    loadPrices(data);
     return data;
   })().finally(() => { loading = null; });
   return loading;
+}
+
+// Prices are an extra: the app works without them, and they fill in when they arrive.
+function loadPrices(from) {
+  Prices.load(from.sites).then(() => { if (data === from) render(); }, () => {});
 }
 
 function showAge() {
@@ -105,7 +111,7 @@ const actions = s => el('div', { className: 'actions' },
   s.tesla && link('Tesla page', teslaPage(s)));
 
 function renderSign(s) {
-  peek(s.name, [Checked.state(s) !== 'same' && 'Not matched to Tesla', trip && addsText(s), s.stalls && `${s.stalls} stalls`, s.kw && `${s.kw} kW`], Core.distance(s.km, units));
+  peek(s.name, [Checked.state(s) !== 'same' && 'Not matched to Tesla', trip && addsText(s), Prices.short(s), s.stalls && `${s.stalls} stalls`, s.kw && `${s.kw} kW`], Core.distance(s.km, units));
   const [number, unit] = Core.distance(s.km, units).split(' ');
   const fact = (name, text) => text && el('li', {}, icon(name), text);
   $('nearest').replaceChildren(...[
@@ -116,6 +122,7 @@ function renderSign(s) {
     el('p', { className: 'addr', textContent: [s.address, s.brand && `${s.brand} site`].filter(Boolean).join('. ') }),
     el('ul', { className: 'facts' },
       fact('stall', s.stalls && `${s.stalls} stalls`), fact('bolt', s.kw && `${s.kw} kW`), fact('plug', Core.plug(s.plugs)), trip && fact('clock', addsText(s))),
+    Prices.block(s),
     checkMark(s),
     trip && el('div', { className: `way way-${s.id}` }),
     notes(s) && el('p', { className: 'note', textContent: notes(s) }),
@@ -130,10 +137,11 @@ function renderRow(s, i) {
       el('h3', { textContent: s.name }),
       el('span', { className: 'd', textContent: Core.distance(s.km, units) }),
       s.open
-        ? el('p', { className: 'meta' }, trip && el('strong', {}, addsText(s), ' · '), summary(s), unchecked(s))
+        ? el('p', { className: 'meta' }, trip && el('strong', {}, addsText(s), ' · '), Prices.short(s) && el('strong', {}, Prices.short(s), ' · '), summary(s), unchecked(s))
         : el('p', { className: 'meta only', textContent: 'Tesla cars only' })),
     el('div', { className: 'detail' },
       el('p', { textContent: [s.address, s.brand && `${s.brand} site`].filter(Boolean).join('. ') }),
+      Prices.block(s),
       checkMark(s),
       trip && s.open && el('div', { className: `way way-${s.id}` }),
       notes(s) && el('p', { className: 'note', textContent: notes(s) }),
